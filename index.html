@@ -14354,8 +14354,7 @@ async function enviarBackupEmail() {
   if (btn) { btn.disabled = true; btn.textContent = 'Enviando...'; }
   backupSetStatus('⏳ Enviando backup por email...', 'cargando');
   try {
-    const vercelUrl = 'https://fadisc-v5-ne8kg09c8-franco-martin-s-projects.vercel.app';
-    const r = await fetch(`${vercelUrl}/api/backup`, {
+    const r = await fetch(`/api/backup`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
