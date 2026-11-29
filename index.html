@@ -9,6 +9,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <style>
 :root {
   --bg: #f0f1f8;
@@ -2428,6 +2429,9 @@ async function renderReportes(c) {
         <div style="display:flex;gap:8px">
           <button class="btn btn-ghost" onclick="abrirConciliacionBancaria()" style="border-color:#2B2FA8;color:#2B2FA8;font-weight:600">
             🏦 Conciliación Bancaria
+          </button>
+          <button class="btn btn-ghost" onclick="abrirDescargaZIPComprobantes()" style="border-color:#7c3aed;color:#7c3aed">
+            📦 Descargar PDFs ZIP
           </button>
           <button class="btn btn-ghost" onclick="exportarReportesExcel()" style="border-color:#166534;color:#166534">
             <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
@@ -8250,6 +8254,151 @@ async function generarFacturaPDF(comp, items, cli, winPrevio, emisor) {
   win.document.open();
   win.document.write(facturaHtml);
   win.document.close();
+
+  // Guardar PDF en Storage (solo comprobantes reales, no vistas previas)
+  if (!comp.es_vistaPrevia && comp.id) {
+    subirPDFComprobante(comp, facturaHtml).catch(e => console.warn('[FADISC] No se pudo guardar PDF en Storage:', e));
+  }
+}
+
+// ===== SUBIR PDF A SUPABASE STORAGE =====
+async function subirPDFComprobante(comp, facturaHtml) {
+  if (typeof html2pdf === 'undefined') return;
+  // Extraer body content (sin elementos no-print)
+  const bodyMatch = facturaHtml.match(/<body[^>]*>([\s\S]*?)<\/body>/i);
+  if (!bodyMatch) return;
+  const container = document.createElement('div');
+  container.style.cssText = 'position:fixed;left:-9999px;top:-9999px;width:210mm;background:#fff;z-index:-9999';
+  container.innerHTML = bodyMatch[1];
+  document.body.appendChild(container);
+  container.querySelectorAll('.no-print').forEach(el => el.remove());
+  try {
+    const tipoSafe = (comp.tipo_comprobante || '').replace(/\s+/g, '_').replace(/[^a-zA-Z0-9_]/g, '');
+    const nro = String(comp.cbte_nro || comp.id).padStart(8, '0');
+    const ptoVta = String(comp.punto_venta || 1).padStart(5, '0');
+    const fileName = `${comp.id}_${tipoSafe}_${ptoVta}-${nro}.pdf`;
+    const blob = await html2pdf().set({
+      margin: 0,
+      image: { type: 'jpeg', quality: 0.97 },
+      html2canvas: { scale: 2, useCORS: true, logging: false },
+      jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' }
+    }).from(container).outputPdf('blob');
+    const token = await sbGetValidToken();
+    const uploadRes = await fetch(`${SB_URL}/storage/v1/object/comprobantes-pdf/${fileName}`, {
+      method: 'POST',
+      headers: {
+        'Authorization': `Bearer ${token || SB_KEY}`,
+        'apikey': SB_KEY,
+        'Content-Type': 'application/pdf',
+        'x-upsert': 'true'
+      },
+      body: blob
+    });
+    if (uploadRes.ok) {
+      await sbUpdate('comprobantes', comp.id, { pdf_path: fileName });
+      console.log('[FADISC] PDF guardado en Storage:', fileName);
+    } else {
+      console.warn('[FADISC] Error al subir PDF:', await uploadRes.text());
+    }
+  } finally {
+    if (document.body.contains(container)) document.body.removeChild(container);
+  }
+}
+
+// ===== DESCARGAR PDFs EN ZIP POR RANGO DE FECHAS =====
+async function abrirDescargaZIPComprobantes() {
+  const hoy = fechaLocalISO();
+  const primerDiaMes = hoy.slice(0, 8) + '01';
+  document.getElementById('modal-title').textContent = '📦 Descargar PDFs en ZIP';
+  document.getElementById('modal-body').innerHTML = `
+    <div style="display:flex;flex-direction:column;gap:14px">
+      <div style="font-size:13px;color:var(--text2)">Descargá todos los PDFs de comprobantes emitidos en un rango de fechas como un archivo ZIP.</div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+        <div>
+          <label style="font-size:12px;font-weight:600;color:var(--text2);display:block;margin-bottom:4px">Desde</label>
+          <input type="date" id="zip-desde" value="${primerDiaMes}" style="width:100%;padding:8px;border:1px solid var(--border);border-radius:8px;font-size:13px;background:var(--surface);color:var(--text)">
+        </div>
+        <div>
+          <label style="font-size:12px;font-weight:600;color:var(--text2);display:block;margin-bottom:4px">Hasta</label>
+          <input type="date" id="zip-hasta" value="${hoy}" style="width:100%;padding:8px;border:1px solid var(--border);border-radius:8px;font-size:13px;background:var(--surface);color:var(--text)">
+        </div>
+      </div>
+      <div id="zip-status" style="font-size:12px;color:var(--text2);min-height:20px"></div>
+      <div style="display:flex;gap:10px;justify-content:flex-end">
+        <button onclick="cerrarModal()" style="padding:8px 18px;border:1px solid var(--border);border-radius:8px;background:var(--surface);cursor:pointer;font-size:13px">Cancelar</button>
+        <button onclick="ejecutarDescargaZIP()" id="zip-btn" style="padding:8px 18px;border:none;border-radius:8px;background:var(--accent);color:#fff;cursor:pointer;font-size:13px;font-weight:600">📦 Descargar ZIP</button>
+      </div>
+    </div>`;
+  abrirModal();
+}
+
+async function ejecutarDescargaZIP() {
+  const desde = document.getElementById('zip-desde')?.value;
+  const hasta = document.getElementById('zip-hasta')?.value;
+  const statusEl = document.getElementById('zip-status');
+  const btn = document.getElementById('zip-btn');
+  if (!desde || !hasta) { if(statusEl) statusEl.textContent = 'Seleccioná ambas fechas.'; return; }
+  if (desde > hasta) { if(statusEl) statusEl.textContent = 'La fecha "desde" debe ser anterior a "hasta".'; return; }
+  btn.disabled = true;
+  btn.textContent = '⏳ Preparando...';
+  if (statusEl) statusEl.textContent = 'Buscando comprobantes...';
+  try {
+    const comprobantes = await sbFetch('comprobantes', {
+      filter: { fecha: `gte.${desde}`, estado: 'eq.Emitido' },
+      select: 'id,tipo_comprobante,cbte_nro,punto_venta,fecha,pdf_path',
+      order: 'fecha.asc'
+    });
+    const hasta_ = hasta + 'T23:59:59';
+    const filtrados = comprobantes.filter(c => c.fecha <= hasta_);
+    if (!filtrados.length) {
+      if (statusEl) statusEl.textContent = 'No hay comprobantes en ese rango.';
+      btn.disabled = false; btn.textContent = '📦 Descargar ZIP';
+      return;
+    }
+    if (typeof JSZip === 'undefined') {
+      if (statusEl) statusEl.textContent = 'Error: JSZip no disponible. Recargá la página.';
+      btn.disabled = false; btn.textContent = '📦 Descargar ZIP';
+      return;
+    }
+    const zip = new JSZip();
+    let procesados = 0;
+    if (statusEl) statusEl.textContent = `Descargando PDFs (0/${filtrados.length})...`;
+    for (const comp of filtrados) {
+      try {
+        if (comp.pdf_path) {
+          // Descargar PDF guardado desde Storage
+          const token = await sbGetValidToken();
+          const dlRes = await fetch(`${SB_URL}/storage/v1/object/comprobantes-pdf/${comp.pdf_path}`, {
+            headers: { 'Authorization': `Bearer ${token || SB_KEY}`, 'apikey': SB_KEY }
+          });
+          if (dlRes.ok) {
+            const pdfBuf = await dlRes.arrayBuffer();
+            zip.file(comp.pdf_path, pdfBuf);
+          }
+        }
+        // Si no tiene pdf_path, se omite (comprobante viejo sin PDF guardado)
+      } catch(e) {
+        console.warn('[FADISC] Error descargando PDF de', comp.id, e);
+      }
+      procesados++;
+      if (statusEl) statusEl.textContent = `Descargando PDFs (${procesados}/${filtrados.length})...`;
+    }
+    if (statusEl) statusEl.textContent = 'Generando ZIP...';
+    const zipBlob = await zip.generateAsync({ type: 'blob', compression: 'DEFLATE', compressionOptions: { level: 6 } });
+    const url = URL.createObjectURL(zipBlob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `FADISC_PDFs_${desde}_${hasta}.zip`;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => { URL.revokeObjectURL(url); document.body.removeChild(a); }, 1000);
+    const sinPDF = filtrados.filter(c => !c.pdf_path).length;
+    if (statusEl) statusEl.textContent = `✅ ZIP descargado (${filtrados.length - sinPDF} PDFs incluidos${sinPDF ? `, ${sinPDF} sin PDF guardado` : ''}).`;
+    btn.disabled = false; btn.textContent = '📦 Descargar ZIP';
+  } catch(e) {
+    if (statusEl) statusEl.textContent = 'Error: ' + e.message;
+    btn.disabled = false; btn.textContent = '📦 Descargar ZIP';
+  }
 }
 
 // ===== FACTURA PAMI (detalle por paciente, multi-página) =====
@@ -8562,6 +8711,11 @@ async function generarFacturaPAMI(comp, items, cli, winPrevio, emisor) {
   win.document.open();
   win.document.write(facturaHtml);
   win.document.close();
+
+  // Guardar PDF en Storage (solo comprobantes reales, no vistas previas)
+  if (!comp.es_vistaPrevia && comp.id) {
+    subirPDFComprobante(comp, facturaHtml).catch(e => console.warn('[FADISC] No se pudo guardar PDF PAMI en Storage:', e));
+  }
 }
 
 // ===== RECIBOS =====
