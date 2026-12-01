@@ -4243,7 +4243,7 @@ async function emitirLote(loteId, fechaEmision) {
   const txtEl = document.getElementById('lote-progress-text');
   let emitidos = 0, errores = 0;
 
-  const totalItems = concItems.length + (Array.from(window._loteModulosSelectedIds||new Set()).length);
+  const totalItems = concItems.length; // se actualiza al conocer los módulos
   const pctEl = document.getElementById('lote-progress-pct');
   const updateProgress = (done, total, label) => {
     const pct = Math.round((done / Math.max(total,1)) * 100);
@@ -4269,16 +4269,16 @@ async function emitirLote(loteId, fechaEmision) {
     }
   }
 
-  // Procesar módulos adicionales seleccionados
-  const modulosSeleccionados = Array.from(window._loteModulosSelectedIds || new Set());
-  if (modulosSeleccionados.length > 0) {
+  // Procesar módulos adicionales de los concurrentes del lote (automático: no depende de selección manual)
+  if (selectedIds.length > 0) {
     const modulosAll = await sbFetch('modulos_facturacion', {
-      filter: { id: `in.(${modulosSeleccionados.join(',')})`, activo: 'eq.true' },
+      filter: { concurrente_id: `in.(${selectedIds.join(',')})`, activo: 'eq.true' },
       select: 'id,titulo,descripcion,datos_facturacion,concurrente_id,cliente_id,arancel_id,clientes(id,nombre,alias,numero_documento,condicion_iva,condicion_venta,domicilio,tipo_documento,numero_prestador,req_nro_prestador,req_planilla_adjunta,una_factura_todos),aranceles(id,nombre,descripcion,importe)'
     });
+    const totalConModulos = concItems.length + modulosAll.length;
     for (let i = 0; i < modulosAll.length; i++) {
       const modulo = modulosAll[i];
-      updateProgress(concItems.length + i, totalItems, `Módulos adicionales: ${i + 1} de ${modulosAll.length}...`);
+      updateProgress(concItems.length + i, totalConModulos, `Módulos adicionales: ${i + 1} de ${modulosAll.length}...`);
       try {
         const result = await emitirModuloLote(modulo, lote, puntoVenta, fechaEmision);
         emitidos++;
