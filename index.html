@@ -3787,8 +3787,11 @@ async function renderLoteDetalle(c, loteId) {
   window._loteData = lote;
   if (!window._loteTipo) window._loteTipo = 'vencido';
   if (!window._loteModulosSelectedIds) {
-    // Pre-seleccionar todos los módulos activos por defecto
-    window._loteModulosSelectedIds = new Set(modulosAll.filter(m => m.aranceles && m.clientes).map(m => m.id));
+    // Para lotes ya guardados (con ítems), pre-seleccionar los módulos activos
+    // Para lotes nuevos (sin ítems), no pre-seleccionar nada para evitar confusión
+    window._loteModulosSelectedIds = items.length > 0
+      ? new Set(modulosAll.filter(m => m.aranceles && m.clientes).map(m => m.id))
+      : new Set();
   }
 
   c.innerHTML = `
