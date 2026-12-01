@@ -3776,10 +3776,10 @@ async function renderLoteDetalle(c, loteId) {
   window._loteAranMap = aranMap;
   window._lotePrestMap = prestMap;
   window._loteId = loteId;
-  // Módulos adicionales
+  // Módulos adicionales (para el listado solo necesitamos el importe; no filtramos por clientes)
   const modulosMap = {};
   modulosAll.forEach(m => {
-    if (!m.aranceles || !m.clientes) return; // módulo sin arancel u OS → ignorar
+    if (!m.aranceles) return; // módulo sin arancel → no tiene importe, ignorar
     if (!modulosMap[m.concurrente_id]) modulosMap[m.concurrente_id] = [];
     modulosMap[m.concurrente_id].push(m);
   });
