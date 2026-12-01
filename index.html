@@ -3761,7 +3761,7 @@ async function renderLoteDetalle(c, loteId) {
     sbFetch('concurrentes', { select: '*,clientes(nombre,alias)', order: 'nombre.asc' }),
     sbFetch('concurrente_aranceles', { select: '*,aranceles(nombre,descripcion,importe)' }),
     sbFetch('concurrente_prestaciones', { select: '*,prestaciones(nombre)' }),
-    sbFetch('modulos_facturacion', { filter: { activo: 'eq.true' }, select: 'id,titulo,descripcion,datos_facturacion,concurrente_id,cliente_id,arancel_id,clientes(nombre,alias),aranceles(id,nombre,descripcion,importe)' })
+    sbFetch('modulos_facturacion', { filter: { activo: 'eq.true' }, select: 'id,titulo,descripcion,datos_facturacion,concurrente_id,cliente_id,arancel_id,aranceles(nombre,importe),clientes(nombre,alias)' })
   ]);
   if (!loteRows.length) { toast('Lote no encontrado', false); setSection('lotes'); return; }
   const lote = loteRows[0];
@@ -3776,10 +3776,9 @@ async function renderLoteDetalle(c, loteId) {
   window._loteAranMap = aranMap;
   window._lotePrestMap = prestMap;
   window._loteId = loteId;
-  // Módulos adicionales (para el listado solo necesitamos el importe; no filtramos por clientes)
+  // Módulos adicionales
   const modulosMap = {};
   modulosAll.forEach(m => {
-    if (!m.aranceles) return; // módulo sin arancel → no tiene importe, ignorar
     if (!modulosMap[m.concurrente_id]) modulosMap[m.concurrente_id] = [];
     modulosMap[m.concurrente_id].push(m);
   });
