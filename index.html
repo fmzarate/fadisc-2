@@ -3846,12 +3846,12 @@ async function renderLoteDetalle(c, loteId) {
         </div>
       </div>
       <div style="background:var(--surface);border:1px solid var(--border);border-radius:10px;overflow:hidden;margin-bottom:16px">
-        <div style="padding:14px 16px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px">
-          <div style="font-weight:600;font-size:14px">Seleccioná los concurrentes a facturar</div>
-          <div style="display:flex;gap:8px;align-items:center">
-            <input id="lote-search" placeholder="🔍 Buscar..." style="padding:6px 10px;border:1px solid var(--border);border-radius:6px;font-size:13px;width:180px" oninput="filtrarLoteConcurrentes()" />
+        <div style="padding:14px 16px;border-bottom:1px solid var(--border)">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+            <div style="font-weight:600;font-size:14px">Seleccioná los concurrentes a facturar</div>
             <label style="font-size:13px;cursor:pointer;display:flex;align-items:center;gap:5px"><input type="checkbox" id="lote-sel-todos" onchange="toggleTodosLote(this.checked)"> Todos</label>
           </div>
+          <input id="lote-search" placeholder="🔍 Buscar por nombre, obra social o prestación..." style="width:100%;box-sizing:border-box;padding:8px 12px;border:1px solid var(--border);border-radius:7px;font-size:13px;background:var(--surface-alt)" oninput="filtrarLoteConcurrentes()" />
         </div>
         <div id="lote-tabla-concurrentes" style="max-height:420px;overflow-y:auto">
           ${renderTablaLoteConcurrentes(window._loteConcurrentesAll, aranMap, selectedIds, '', prestMap, modulosMap)}
