@@ -3768,6 +3768,19 @@ async function renderLoteDetalle(c, loteId) {
   const isBorrador = lote.estado === 'Borrador';
   const aranMap = {};
   caAll.forEach(r => { if (!aranMap[r.concurrente_id]) aranMap[r.concurrente_id] = []; if (r.aranceles) aranMap[r.concurrente_id].push(r.aranceles); });
+  // Agregar aranceles de dependencia al aranMap
+  const depIds = [...new Set(concurrentesAll.filter(c => c.arancel_dependencia_id).map(c => c.arancel_dependencia_id))];
+  if (depIds.length > 0) {
+    const depArs = await sbFetch('aranceles', { filter: { id: `in.(${depIds.join(',')})` }, select: 'id,nombre,descripcion,importe' });
+    const depArsById = {};
+    depArs.forEach(a => { depArsById[a.id] = a; });
+    concurrentesAll.forEach(c => {
+      if (c.arancel_dependencia_id && depArsById[c.arancel_dependencia_id]) {
+        if (!aranMap[c.id]) aranMap[c.id] = [];
+        aranMap[c.id].push(depArsById[c.arancel_dependencia_id]);
+      }
+    });
+  }
   const prestMap = {};
   cpAll.forEach(r => { if (!prestMap[r.concurrente_id]) prestMap[r.concurrente_id] = []; if (r.prestaciones) prestMap[r.concurrente_id].push(r.prestaciones.nombre); });
   const selectedIds = window._loteSelectedIds || new Set(items.map(i => i.concurrente_id));
@@ -4241,6 +4254,20 @@ async function emitirLote(loteId, fechaEmision) {
   const puntoVenta = empresaActual?.punto_venta || 1;
   const aranMap = {};
   caAll.forEach(r => { if (!aranMap[r.concurrente_id]) aranMap[r.concurrente_id] = []; if (r.aranceles) aranMap[r.concurrente_id].push(r.aranceles); });
+  // Agregar aranceles de dependencia al aranMap para emisión
+  const concDep = (window._loteConcurrentesAll||[]).filter(c => c.arancel_dependencia_id && selectedIds.includes(c.id));
+  const depIdsEmit = [...new Set(concDep.map(c => c.arancel_dependencia_id))];
+  if (depIdsEmit.length > 0) {
+    const depArsEmit = await sbFetch('aranceles', { filter: { id: `in.(${depIdsEmit.join(',')})` }, select: 'id,nombre,descripcion,importe' });
+    const depArsByIdEmit = {};
+    depArsEmit.forEach(a => { depArsByIdEmit[a.id] = a; });
+    concDep.forEach(c => {
+      if (depArsByIdEmit[c.arancel_dependencia_id]) {
+        if (!aranMap[c.id]) aranMap[c.id] = [];
+        aranMap[c.id].push(depArsByIdEmit[c.arancel_dependencia_id]);
+      }
+    });
+  }
 
   const logEl = document.getElementById('lote-progress-log');
   const barEl = document.getElementById('lote-progress-bar');
