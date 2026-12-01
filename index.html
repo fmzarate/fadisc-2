@@ -3422,7 +3422,7 @@ async function confirmarReversion(compId) {
 // ===== FACTURACIÓN MASIVA =====
 
 async function renderLotes(c) {
-  const lotes = await sbFetch('lotes_facturacion', { order: 'id.desc' });
+  const lotes = await sbFetch('lotes_facturacion', { filter: { empresa_id: `eq.${empresaActual.id}` }, order: 'id.desc' });
   const emitidos = lotes.filter(l => l.estado === 'Emitido').length;
   const borradores = lotes.filter(l => l.estado === 'Borrador').length;
   const parciales = lotes.filter(l => l.estado === 'Parcial').length;
