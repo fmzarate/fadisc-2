@@ -3887,7 +3887,9 @@ function renderTablaLoteConcurrentes(concurrentes, aranMap, selectedIds, filter 
     </tr></thead>
     <tbody>${filtered.map(r => {
       const aranceles = aranMap[r.id] || [];
-      const totalImporte = aranceles.reduce((s,a) => s + parseFloat(a.importe||0), 0);
+      const totalArancel = aranceles.reduce((s,a) => s + parseFloat(a.importe||0), 0);
+      const totalModulos = (modulosMap[r.id] || []).reduce((s,m) => s + parseFloat(m.aranceles?.importe||0), 0);
+      const totalImporte = totalArancel + totalModulos;
       const sinArancel = aranceles.length === 0;
       const prestaciones = (prestMap[r.id] || []).join(', ') || '—';
 
@@ -3944,7 +3946,10 @@ function renderTablaLoteConcurrentes(concurrentes, aranMap, selectedIds, filter 
         <td style="padding:8px 14px;vertical-align:top;color:var(--text-muted);font-size:12px">${aranceles.map(a=>a.nombre||'').filter(Boolean).join(', ')||'—'}</td>
         <td style="padding:8px 14px;vertical-align:top;color:var(--text-muted);font-size:12px">${aranceles.map(a=>a.descripcion||'').filter(Boolean).join(', ')||'—'}</td>
         <td style="padding:8px 14px;vertical-align:top;text-align:right;font-weight:500">
-          ${sinArancel ? '<span style="color:#ef4444;font-size:11px">Sin arancel</span>' : totalImporte.toLocaleString('es-AR',{style:'currency',currency:'ARS',maximumFractionDigits:2})}
+          ${sinArancel ? '<span style="color:#ef4444;font-size:11px">Sin arancel</span>' : `
+            <div>${totalImporte.toLocaleString('es-AR',{style:'currency',currency:'ARS',maximumFractionDigits:2})}</div>
+            ${totalModulos > 0 ? `<div style="font-size:10px;color:#7c3aed;font-weight:400">incl. ${(modulosMap[r.id]||[]).length} módulo${(modulosMap[r.id]||[]).length!==1?'s':''}</div>` : ''}
+          `}
         </td>
         <td style="padding:8px 14px;vertical-align:top;text-align:center">
           ${tieneAlertas ? `<div style="display:flex;flex-direction:column;gap:4px;align-items:flex-start">
