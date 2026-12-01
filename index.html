@@ -3758,7 +3758,7 @@ async function renderLoteDetalle(c, loteId) {
   const [loteRows, items, concurrentesAll, caAll, cpAll, modulosAll] = await Promise.all([
     sbFetch('lotes_facturacion', { filter: { id: `eq.${loteId}` } }),
     sbFetch('lote_items', { filter: { lote_id: `eq.${loteId}` }, select: '*,concurrentes(nombre,dni,clientes(nombre))' }),
-    sbFetch('concurrentes', { select: '*,clientes(nombre,alias,req_planilla_adjunta)', order: 'nombre.asc' }),
+    sbFetch('concurrentes', { select: '*,clientes(nombre,alias,req_planilla_adjunta,una_factura_todos)', order: 'nombre.asc' }),
     sbFetch('concurrente_aranceles', { select: '*,aranceles(nombre,descripcion,importe)' }),
     sbFetch('concurrente_prestaciones', { select: '*,prestaciones(nombre)' }),
     sbFetch('modulos_facturacion', { filter: { activo: 'eq.true' }, select: 'id,titulo,descripcion,datos_facturacion,concurrente_id,cliente_id,arancel_id,aranceles(nombre,importe),clientes(nombre,alias)' })
@@ -3772,7 +3772,7 @@ async function renderLoteDetalle(c, loteId) {
   cpAll.forEach(r => { if (!prestMap[r.concurrente_id]) prestMap[r.concurrente_id] = []; if (r.prestaciones) prestMap[r.concurrente_id].push(r.prestaciones.nombre); });
   const selectedIds = window._loteSelectedIds || new Set(items.map(i => i.concurrente_id));
   window._loteSelectedIds = selectedIds;
-  window._loteConcurrentesAll = concurrentesAll.filter(r => r.estado === 'Activo' && r.cliente_id && !r.clientes?.req_planilla_adjunta);
+  window._loteConcurrentesAll = concurrentesAll.filter(r => r.estado === 'Activo' && r.cliente_id && !r.clientes?.req_planilla_adjunta && !r.clientes?.una_factura_todos);
   window._loteAranMap = aranMap;
   window._lotePrestMap = prestMap;
   window._loteId = loteId;
