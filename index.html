@@ -5711,7 +5711,8 @@ function cambiarClienteMovimiento(id, idx) {
   if (id && id !== 'null') {
     sbUpdate('conciliacion_movimientos', id, { cliente_id: null }).catch(() => {});
   }
-  renderConciliacion(movList);
+  const cambContId = window._cbModoModulo ? 'conciliacion-resultado' : (document.getElementById('conciliacion-resultado-modal') ? 'conciliacion-resultado-modal' : 'conciliacion-resultado');
+  renderConciliacion(movList, cambContId);
   toast('Asignación eliminada. Podés reasignar el movimiento.');
 }
 
@@ -6123,7 +6124,8 @@ async function anularMovimientoConciliado(movId, idx) {
         });
       }
     }
-    renderConciliacion(movList);
+    const anuContId = window._cbModoModulo ? 'conciliacion-resultado' : (document.getElementById('conciliacion-resultado-modal') ? 'conciliacion-resultado-modal' : 'conciliacion-resultado');
+    renderConciliacion(movList, anuContId);
     toast('Cobro anulado. Los comprobantes volvieron a estado sin cobro.');
   } catch(e) { toast('Error al anular: ' + e.message, false); }
 }
@@ -6160,6 +6162,15 @@ async function _registrarMovimientoConciliado(cobroId, compIds) {
         const pend = movList.filter(m => m.estado === 'pendiente').length;
         const reg = movList.filter(m => m.estado === 'registrado').length;
         sub.textContent = `${movList.length} mov. · ${reg} registrado${reg!==1?'s':''} · ${pend} pendiente${pend!==1?'s':''}`;
+      }
+    } else {
+      // Modo modal: el cobro cerró el modal, reabrirlo mostrando el extracto actualizado
+      const concId = window._conciliacionActiva?.id;
+      if (concId) {
+        setTimeout(() => {
+          abrirConciliacionBancaria();
+          setTimeout(() => cargarConciliacionGuardada(concId), 200);
+        }, 100);
       }
     }
   } catch(e) {
