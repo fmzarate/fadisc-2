@@ -8449,7 +8449,7 @@ async function generarFacturaPDF(comp, items, cli, winPrevio, emisor) {
       </div>
 
       <!-- ── IMPORTE EN LETRAS ── -->
-      <div class="son-pesos">Son pesos: ${comp.importe_letras || total.toLocaleString('es-AR',{minimumFractionDigits:2})}</div>
+      <div class="son-pesos">Son pesos: ${comp.importe_letras || numeroALetras(total)}</div>
 
     </div><!-- /outer-box -->
 
@@ -9010,7 +9010,7 @@ async function generarFacturaPAMI(comp, items, cli, winPrevio, emisor) {
           <div class="tot-row-n tot-total"><span>Importe Total:</span><span>$ ${totalGlobal.toLocaleString('es-AR',{minimumFractionDigits:2})}</span></div>
         </div>
       </div>
-      <div class="son-pesos">Son pesos: ${comp.importe_letras || totalGlobal.toLocaleString('es-AR',{minimumFractionDigits:2})}</div>
+      <div class="son-pesos">Son pesos: ${comp.importe_letras || numeroALetras(totalGlobal)}</div>
     ` : `
       <div style="display:flex;justify-content:flex-end;border-top:0.5pt solid #000;padding:4px 7px;font-size:9.5pt;font-weight:bold">
         <span>Subtotal acumulado: $ ${acumActual.toLocaleString('es-AR',{minimumFractionDigits:2})}</span>
