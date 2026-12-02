@@ -5341,7 +5341,7 @@ async function abrirConciliacionBancaria() {
           <input type="file" id="extracto-file-input" accept=".xlsx,.xls" style="display:none" onchange="procesarExtractoBancario(this.files[0])">
         </div>
       </div>
-      <div id="conciliacion-resultado" style="display:none"></div>
+      <div id="conciliacion-resultado-modal" style="display:none"></div>
     </div>`;
   document.getElementById('modal').classList.add('open');
   cargarListaConciliaciones();
@@ -5349,7 +5349,9 @@ async function abrirConciliacionBancaria() {
 
 async function procesarExtractoBancario(file) {
   if (!file) return;
-  const resultDiv = document.getElementById('conciliacion-resultado');
+  const resultDiv = document.getElementById('conciliacion-resultado-modal') || document.getElementById('conciliacion-resultado');
+  if (!resultDiv) return;
+  const resultContainerId = resultDiv.id;
   resultDiv.style.display = 'block';
   resultDiv.innerHTML = '<div style="text-align:center;padding:20px;color:#6b7280">⏳ Procesando extracto...</div>';
 
@@ -5447,7 +5449,7 @@ async function procesarExtractoBancario(file) {
       window._conciliacionActiva = null;
     }
 
-    renderConciliacion(movimientos);
+    renderConciliacion(movimientos, resultContainerId);
 
   } catch(e) {
     resultDiv.innerHTML = `<div style="color:#dc2626;padding:12px">Error al procesar el archivo: ${e.message}</div>`;
@@ -5946,8 +5948,9 @@ async function cargarListaConciliaciones() {
 }
 
 async function cargarConciliacionGuardada(concId) {
-  const divResult = document.getElementById('conciliacion-resultado');
+  const divResult = document.getElementById('conciliacion-resultado-modal') || document.getElementById('conciliacion-resultado');
   if (!divResult) return;
+  const resultContainerId = divResult.id;
   divResult.style.display = 'block';
   divResult.innerHTML = '<div style="text-align:center;padding:20px;color:#6b7280">⏳ Cargando extracto guardado...</div>';
 
@@ -6022,7 +6025,7 @@ async function cargarConciliacionGuardada(concId) {
     });
 
     window._conciliacionMovimientos = movimientos;
-    renderConciliacion(movimientos);
+    renderConciliacion(movimientos, resultContainerId);
   } catch(e) {
     if (divResult) divResult.innerHTML = `<div style="color:#dc2626;padding:12px">Error al cargar el extracto: ${e.message}</div>`;
   }
