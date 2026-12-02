@@ -8820,7 +8820,7 @@ async function ejecutarDescargaZIP() {
   try {
     const comprobantes = await sbFetch('comprobantes', {
       filter: { fecha: `gte.${desde}`, estado: 'eq.Emitido' },
-      select: 'id,tipo_comprobante,cbte_nro,punto_venta,fecha,pdf_path',
+      select: '*,clientes(nombre,alias,numero_documento,condicion_iva,condicion_venta,domicilio,tipo_documento,numero_prestador,req_nro_prestador,req_planilla_adjunta,una_factura_todos)',
       order: 'fecha.asc'
     });
     const hasta_ = hasta + 'T23:59:59';
@@ -8835,28 +8835,70 @@ async function ejecutarDescargaZIP() {
       btn.disabled = false; btn.textContent = '📦 Descargar ZIP';
       return;
     }
+    if (typeof html2pdf === 'undefined') {
+      if (statusEl) statusEl.textContent = 'Error: html2pdf no disponible. Recargá la página.';
+      btn.disabled = false; btn.textContent = '📦 Descargar ZIP';
+      return;
+    }
     const zip = new JSZip();
     let procesados = 0;
-    if (statusEl) statusEl.textContent = `Descargando PDFs (0/${filtrados.length})...`;
+    let incluidos = 0;
+    if (statusEl) statusEl.textContent = `Generando PDFs (0/${filtrados.length})...`;
     for (const comp of filtrados) {
       try {
-        if (comp.pdf_path) {
-          // Descargar PDF guardado desde Storage
-          const token = await sbGetValidToken();
-          const dlRes = await fetch(`${SB_URL}/storage/v1/object/comprobantes-pdf/${comp.pdf_path}`, {
-            headers: { 'Authorization': `Bearer ${token || SB_KEY}`, 'apikey': SB_KEY }
+        // Preparar datos igual que descargarFactura
+        const cli = comp.receptor_snapshot || comp.clientes;
+        const emisorSnap = comp.emisor_snapshot || empresaActual;
+        // Si es NC, traer datos de factura ref
+        if (comp.factura_ref_id) {
+          const refRows = await sbFetch('comprobantes', { filter: { id: `eq.${comp.factura_ref_id}` }, select: 'id,cbte_nro,punto_venta' });
+          if (refRows.length) comp._facturaRef = refRows[0];
+        }
+        let items;
+        if (comp.items_snapshot) {
+          items = comp.items_snapshot;
+        } else {
+          items = await sbFetch('comprobante_items', {
+            filter: { comprobante_id: `eq.${comp.id}` },
+            select: '*,concurrentes(nombre,dni,datos_facturacion,concurrente_prestaciones(prestaciones(nombre))),aranceles(nombre,descripcion,importe)'
           });
-          if (dlRes.ok) {
-            const pdfBuf = await dlRes.arrayBuffer();
-            zip.file(comp.pdf_path, pdfBuf);
+        }
+        // Mock window: captura el HTML sin abrir ventana real
+        let capturedHtml = null;
+        const mockWin = { document: { open: ()=>{}, write: (h)=>{ capturedHtml = h; }, close: ()=>{} } };
+        await generarFacturaPDF(comp, items, cli, mockWin, emisorSnap);
+        // Convertir HTML capturado a PDF blob con estilos
+        if (capturedHtml) {
+          const styleMatches = capturedHtml.match(/<style[^>]*>[\s\S]*?<\/style>/gi) || [];
+          const bodyMatch = capturedHtml.match(/<body[^>]*>([\s\S]*?)<\/body>/i);
+          if (bodyMatch) {
+            const container = document.createElement('div');
+            container.style.cssText = 'position:fixed;left:-9999px;top:-9999px;width:210mm;background:#fff;z-index:-9999';
+            container.innerHTML = styleMatches.join('') + bodyMatch[1];
+            container.querySelectorAll('.no-print').forEach(el => el.remove());
+            document.body.appendChild(container);
+            try {
+              const pdfBlob = await html2pdf().set({
+                margin: 0,
+                image: { type: 'jpeg', quality: 0.97 },
+                html2canvas: { scale: 2, useCORS: true, logging: false },
+                jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' }
+              }).from(container).outputPdf('blob');
+              const tipoSafe = (comp.tipo_comprobante || '').replace(/\s+/g, '_').replace(/[^a-zA-Z0-9_]/g, '');
+              const nro = String(comp.cbte_nro || comp.id).padStart(8, '0');
+              const ptoVta = String(comp.punto_venta || 1).padStart(5, '0');
+              zip.file(`${comp.id}_${tipoSafe}_${ptoVta}-${nro}.pdf`, pdfBlob);
+              incluidos++;
+            } finally {
+              if (document.body.contains(container)) document.body.removeChild(container);
+            }
           }
         }
-        // Si no tiene pdf_path, se omite (comprobante viejo sin PDF guardado)
       } catch(e) {
-        console.warn('[FADISC] Error descargando PDF de', comp.id, e);
+        console.warn('[FADISC] Error generando PDF para ZIP:', comp.id, e);
       }
       procesados++;
-      if (statusEl) statusEl.textContent = `Descargando PDFs (${procesados}/${filtrados.length})...`;
+      if (statusEl) statusEl.textContent = `Generando PDFs (${procesados}/${filtrados.length})...`;
     }
     if (statusEl) statusEl.textContent = 'Generando ZIP...';
     const zipBlob = await zip.generateAsync({ type: 'blob', compression: 'DEFLATE', compressionOptions: { level: 6 } });
@@ -8867,8 +8909,7 @@ async function ejecutarDescargaZIP() {
     document.body.appendChild(a);
     a.click();
     setTimeout(() => { URL.revokeObjectURL(url); document.body.removeChild(a); }, 1000);
-    const sinPDF = filtrados.filter(c => !c.pdf_path).length;
-    if (statusEl) statusEl.textContent = `✅ ZIP descargado (${filtrados.length - sinPDF} PDFs incluidos${sinPDF ? `, ${sinPDF} sin PDF guardado` : ''}).`;
+    if (statusEl) statusEl.textContent = `✅ ZIP descargado (${incluidos} de ${filtrados.length} PDFs incluidos).`;
     btn.disabled = false; btn.textContent = '📦 Descargar ZIP';
   } catch(e) {
     if (statusEl) statusEl.textContent = 'Error: ' + e.message;
