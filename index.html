@@ -5317,6 +5317,8 @@ async function descargarFactura(compId) {
 // ─── CONCILIACIÓN BANCARIA ───────────────────────────────────────────────────
 
 async function abrirConciliacionBancaria() {
+  // Resetear modo: siempre es modal cuando se abre desde aquí
+  window._cbModoModulo = false;
   // Ampliar el modal para conciliación bancaria
   const modalEl = document.getElementById('modal-box');
   modalEl.style.setProperty('width', '960px', 'important');
