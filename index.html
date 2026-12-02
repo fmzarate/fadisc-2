@@ -5963,6 +5963,35 @@ async function cargarConciliacionGuardada(concId) {
 
     window._conciliacionActiva = { ...conc };
 
+    // Si los datos maestros no están en memoria (sesión nueva), cargarlos desde Supabase
+    if (!window._reportesClientes || !window._reportesClientes.length) {
+      window._reportesClientes = await sbFetch('clientes', { order: 'nombre.asc' });
+    }
+    if (!window._reportesData || !window._reportesData.length) {
+      window._reportesData = await sbFetch('comprobantes', {
+        select: '*,clientes(nombre,alias,numero_documento,domicilio,condicion_iva)',
+        order: 'created_at.desc'
+      });
+      // Recalcular set de comprobantes con NC total
+      if (window._reportesData && window._reportesData.length) {
+        const tiposNC = ['Nota de Crédito C', 'NCE C'];
+        const ncs = window._reportesData.filter(r => tiposNC.includes(r.tipo_comprobante) && r.factura_ref_id);
+        const ncMap = {};
+        for (const nc of ncs) {
+          if (!ncMap[nc.factura_ref_id]) ncMap[nc.factura_ref_id] = 0;
+          ncMap[nc.factura_ref_id] += parseFloat(nc.total || 0);
+        }
+        window._comprobantesConNCTotal = new Set(
+          Object.entries(ncMap)
+            .filter(([fid, totalNC]) => {
+              const fac = window._reportesData.find(r => r.id === parseInt(fid));
+              return fac && Math.abs(totalNC - parseFloat(fac.total || 0)) < 0.01;
+            })
+            .map(([fid]) => parseInt(fid))
+        );
+      }
+    }
+
     const clientes = window._reportesClientes || [];
     const comprobantes = window._reportesData || [];
 
@@ -14445,6 +14474,35 @@ async function cargarExtractoEnModulo(concId, nombreArchivo) {
     if (!conc) { if (resultDiv) resultDiv.innerHTML = '<div style="color:#dc2626;padding:12px">No se encontró el extracto</div>'; return; }
 
     window._conciliacionActiva = { ...conc };
+
+    // Si los datos maestros no están en memoria (sesión nueva), cargarlos desde Supabase
+    if (!window._reportesClientes || !window._reportesClientes.length) {
+      window._reportesClientes = await sbFetch('clientes', { order: 'nombre.asc' });
+    }
+    if (!window._reportesData || !window._reportesData.length) {
+      window._reportesData = await sbFetch('comprobantes', {
+        select: '*,clientes(nombre,alias,numero_documento,domicilio,condicion_iva)',
+        order: 'created_at.desc'
+      });
+      // Recalcular set de comprobantes con NC total
+      if (window._reportesData && window._reportesData.length) {
+        const tiposNC = ['Nota de Crédito C', 'NCE C'];
+        const ncs = window._reportesData.filter(r => tiposNC.includes(r.tipo_comprobante) && r.factura_ref_id);
+        const ncMap = {};
+        for (const nc of ncs) {
+          if (!ncMap[nc.factura_ref_id]) ncMap[nc.factura_ref_id] = 0;
+          ncMap[nc.factura_ref_id] += parseFloat(nc.total || 0);
+        }
+        window._comprobantesConNCTotal = new Set(
+          Object.entries(ncMap)
+            .filter(([fid, totalNC]) => {
+              const fac = window._reportesData.find(r => r.id === parseInt(fid));
+              return fac && Math.abs(totalNC - parseFloat(fac.total || 0)) < 0.01;
+            })
+            .map(([fid]) => parseInt(fid))
+        );
+      }
+    }
 
     const clientes = window._reportesClientes || [];
     const comprobantes = window._reportesData || [];
