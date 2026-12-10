@@ -5849,7 +5849,8 @@ function filtrarClientesSinMatch(idx) {
 }
 
 function cancelarBusquedaSinMatch() {
-  renderConciliacion(window._conciliacionMovimientos || []);
+  const contId = window._cbModoModulo ? 'conciliacion-resultado' : (document.getElementById('conciliacion-resultado-modal') ? 'conciliacion-resultado-modal' : 'conciliacion-resultado');
+  renderConciliacion(window._conciliacionMovimientos || [], contId);
 }
 
 async function confirmarClienteSinMatch(idx, clienteId) {
@@ -5888,7 +5889,8 @@ async function confirmarClienteSinMatch(idx, clienteId) {
     sbUpdate('conciliacion_movimientos', m.id, { cliente_id: clienteId }).catch(() => {});
   }
 
-  renderConciliacion(movList);
+  const smContId = window._cbModoModulo ? 'conciliacion-resultado' : (document.getElementById('conciliacion-resultado-modal') ? 'conciliacion-resultado-modal' : 'conciliacion-resultado');
+  renderConciliacion(movList, smContId);
 }
 
 // ─── CONCILIACIÓN BANCARIA — PERSISTENCIA ────────────────────────────────────
