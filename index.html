@@ -5462,7 +5462,7 @@ function renderConciliacion(movimientos, containerId) {
   const cid = containerId || window._cbContainerId || 'conciliacion-resultado';
   const resultDiv = document.getElementById(cid);
   const conMatch   = movimientos.filter(m => m.cliente);
-  const sinMatch   = movimientos.filter(m => !m.cliente && m.estado !== 'ignorado');
+  const sinMatch   = movimientos.filter(m => !m.cliente);
   const registrados = movimientos.filter(m => m.estado === 'registrado').length;
   const ignorados   = movimientos.filter(m => m.estado === 'ignorado').length;
 
@@ -5537,20 +5537,33 @@ function renderConciliacion(movimientos, containerId) {
     if (!isRegistrado && !isIgnorado) {
       const pendientesOrdenados = (m.pendientes || []).slice().sort((a, b) => (a.cbte_nro || 0) - (b.cbte_nro || 0));
       const filasFact = pendientesOrdenados.length
-        ? pendientesOrdenados.map(c => `
-            <tr style="font-size:12px">
+        ? pendientesOrdenados.map(c => {
+            const montoPagado = parseFloat(c.monto_pagado || 0);
+            const hayParcial = montoPagado > 0;
+            const saldo = hayParcial ? Math.max(0, parseFloat(c.total||0) - montoPagado) : parseFloat(c.total||0);
+            const fmtARS = v => v.toLocaleString('es-AR',{style:'currency',currency:'ARS',maximumFractionDigits:2});
+            return `
+            <tr style="font-size:12px${hayParcial ? ';background:#fffbeb' : ''}">
               <td style="padding:4px 8px">
                 <input type="checkbox" class="conc-chk" data-movidx="${idx}" data-compid="${c.id}"
-                  data-total="${c.total||0}" data-nro="${nroComp(c)}"
+                  data-total="${saldo}" data-nro="${nroComp(c)}"
                   data-periodo="${(c.periodo_mes||'')} ${(c.periodo_anio||'')}".trim()
                   onchange="toggleConciliacionCheck(this)"
                   style="accent-color:#2B2FA8;width:14px;height:14px;cursor:pointer">
               </td>
-              <td style="padding:4px 8px;font-family:'DM Mono',monospace">${nroComp(c)}</td>
+              <td style="padding:4px 8px;font-family:'DM Mono',monospace">
+                ${nroComp(c)}
+                ${hayParcial ? '<span style="background:#fef3c7;color:#92400e;border-radius:3px;padding:1px 5px;font-size:10px;font-weight:700;margin-left:5px">● Parcial</span>' : ''}
+              </td>
               <td style="padding:4px 8px;color:#6b7280">${c.tipo_comprobante}</td>
               <td style="padding:4px 8px;color:#6b7280">${c.periodo_mes||''} ${c.periodo_anio||''}</td>
-              <td style="padding:4px 8px;text-align:right;font-weight:600;font-family:'DM Mono',monospace">${parseFloat(c.total||0).toLocaleString('es-AR',{style:'currency',currency:'ARS',maximumFractionDigits:2})}</td>
-            </tr>`).join('')
+              <td style="padding:4px 8px;text-align:right;font-family:'DM Mono',monospace">
+                ${hayParcial
+                  ? `<div style="font-size:10px;color:#9ca3af;text-decoration:line-through">${fmtARS(parseFloat(c.total||0))}</div><div style="font-weight:700;color:#92400e">${fmtARS(saldo)} <span style="font-size:10px;font-weight:400;color:#b45309">saldo</span></div>`
+                  : `<span style="font-weight:600">${fmtARS(parseFloat(c.total||0))}</span>`}
+              </td>
+            </tr>`;
+          }).join('')
         : `<tr><td colspan="5" style="padding:8px;color:#9ca3af;font-size:12px;font-style:italic">Sin facturas pendientes de cobro</td></tr>`;
 
 
