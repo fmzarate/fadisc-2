@@ -5462,7 +5462,7 @@ function renderConciliacion(movimientos, containerId) {
   const cid = containerId || window._cbContainerId || 'conciliacion-resultado';
   const resultDiv = document.getElementById(cid);
   const conMatch   = movimientos.filter(m => m.cliente);
-  const sinMatch   = movimientos.filter(m => !m.cliente);
+  const sinMatch   = movimientos.filter(m => !m.cliente && m.estado !== 'ignorado');
   const registrados = movimientos.filter(m => m.estado === 'registrado').length;
   const ignorados   = movimientos.filter(m => m.estado === 'ignorado').length;
 
