@@ -5536,6 +5536,11 @@ function renderConciliacion(movimientos, containerId) {
 
     if (!isRegistrado && !isIgnorado) {
       const pendientesOrdenados = (m.pendientes || []).slice().sort((a, b) => (a.cbte_nro || 0) - (b.cbte_nro || 0));
+      // Detectar cobro parcial ya registrado fuera del extracto (monto_pagado ≈ credito del movimiento)
+      const cobradoParcialFuera = pendientesOrdenados.find(c => {
+        const mp = parseFloat(c.monto_pagado || 0);
+        return mp > 0 && Math.abs(mp - m.credito) < 1;
+      });
       const filasFact = pendientesOrdenados.length
         ? pendientesOrdenados.map(c => {
             const montoPagado = parseFloat(c.monto_pagado || 0);
@@ -5573,6 +5578,7 @@ function renderConciliacion(movimientos, containerId) {
       if (m.pendientes?.length) {
         bodyHtml = `
           <div style="padding:8px 14px 4px;font-size:11px;font-weight:600;color:#374151;text-transform:uppercase;letter-spacing:.04em">Facturas pendientes</div>
+          ${cobradoParcialFuera ? `<div style="margin:0 14px 6px;padding:8px 12px;background:#eff6ff;border:1px solid #bfdbfe;border-radius:6px;font-size:12px;color:#1d4ed8;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap"><span>💡 Este movimiento ya fue cobrado parcialmente en ${nroComp(cobradoParcialFuera)}. Vinculá este movimiento para marcarlo como registrado.</span><button onclick="vincularCobroParcial(${m.id||'null'},${idx},${cobradoParcialFuera.id})" style="background:#1d4ed8;color:#fff;border:none;border-radius:5px;padding:4px 12px;font-size:11px;cursor:pointer;white-space:nowrap;font-weight:600">Vincular cobro</button></div>` : ''}
           <table style="width:100%;border-collapse:collapse">
             <thead><tr style="background:#f9fafb;font-size:11px;color:#6b7280">
               <th style="padding:4px 8px;width:28px"></th>
@@ -6166,6 +6172,39 @@ async function anularMovimientoConciliado(movId, idx) {
     renderConciliacion(movList, anuContId);
     toast('Cobro anulado. Los comprobantes volvieron a estado sin cobro.');
   } catch(e) { toast('Error al anular: ' + e.message, false); }
+}
+
+async function vincularCobroParcial(movId, idx, compId) {
+  if (!confirm('¿Vincular este movimiento al cobro parcial ya registrado?\n\nEl movimiento quedará marcado como "COBRO REGISTRADO" y podrás anularlo desde aquí si lo necesitás.')) return;
+  try {
+    // Buscar cobro_id del comprobante en memoria
+    const comp = (window._reportesData || []).find(r => r.id === compId);
+    const cobroId = comp?.cobro_id || null;
+
+    // Marcar movimiento como registrado vinculado al cobro existente
+    await sbUpdate('conciliacion_movimientos', movId, {
+      estado: 'registrado',
+      cobros_data: { cobro_id: cobroId, comp_ids: [compId] },
+      fecha_registro: new Date().toISOString()
+    });
+
+    // Actualizar contador de conciliación
+    const conc = window._conciliacionActiva;
+    if (conc && conc.id) {
+      conc.movimientos_registrados = (conc.movimientos_registrados || 0) + 1;
+      await sbUpdate('conciliaciones', conc.id, { movimientos_registrados: conc.movimientos_registrados }).catch(() => {});
+    }
+
+    // Actualizar en memoria y re-renderizar
+    const movList = window._conciliacionMovimientos || [];
+    if (movList[idx]) {
+      movList[idx].estado = 'registrado';
+      movList[idx].cobros_data = { cobro_id: cobroId, comp_ids: [compId] };
+    }
+    const contId = window._cbModoModulo ? 'conciliacion-resultado' : (document.getElementById('conciliacion-resultado-modal') ? 'conciliacion-resultado-modal' : 'conciliacion-resultado');
+    renderConciliacion(movList, contId);
+    toast('Movimiento vinculado y marcado como cobro registrado.');
+  } catch(e) { toast('Error al vincular: ' + e.message, false); }
 }
 
 async function _registrarMovimientoConciliado(cobroId, compIds) {
