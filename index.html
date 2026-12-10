@@ -6061,7 +6061,8 @@ async function ignorarMovimiento(movId, idx) {
     await sbUpdate('conciliacion_movimientos', movId, { estado: 'ignorado' });
     const movList = window._conciliacionMovimientos || [];
     if (movList[idx]) movList[idx].estado = 'ignorado';
-    renderConciliacion(movList);
+    const contId = window._cbModoModulo ? 'conciliacion-resultado' : (document.getElementById('conciliacion-resultado-modal') ? 'conciliacion-resultado-modal' : 'conciliacion-resultado');
+    renderConciliacion(movList, contId);
     toast('Movimiento marcado como ignorado');
   } catch(e) { toast('Error: ' + e.message, false); }
 }
@@ -6083,7 +6084,8 @@ async function reactivarMovimiento(movId, idx) {
         });
       }
     }
-    renderConciliacion(movList);
+    const contId = window._cbModoModulo ? 'conciliacion-resultado' : (document.getElementById('conciliacion-resultado-modal') ? 'conciliacion-resultado-modal' : 'conciliacion-resultado');
+    renderConciliacion(movList, contId);
     toast('Movimiento reactivado');
   } catch(e) { toast('Error: ' + e.message, false); }
 }
