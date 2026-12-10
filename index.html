@@ -5904,6 +5904,26 @@ async function guardarConciliacionDB(nombreArchivo, movimientos) {
   return { id: concId, nombre_archivo: nombreArchivo, total_movimientos: movimientos.length, movimientos_registrados: 0, estado: 'en_progreso' };
 }
 
+async function _repararEmpresaMovimientos(concId) {
+  // Repara movimientos con empresa_id NULL (importados antes del fix de sbInsert con array).
+  // Usa fetch directo para bypassear el filtro automático de empresa_id de sbFetch.
+  try {
+    if (!empresaActual) return;
+    const h = await getHeaders();
+    const patchRes = await fetch(
+      `${SB_URL}/rest/v1/conciliacion_movimientos?conciliacion_id=eq.${concId}&empresa_id=is.null`,
+      {
+        method: 'PATCH',
+        headers: { ...h, 'Prefer': 'return=minimal' },
+        body: JSON.stringify({ empresa_id: empresaActual.id })
+      }
+    );
+    if (!patchRes.ok) console.warn('_repararEmpresaMovimientos PATCH error:', patchRes.status);
+  } catch(e) {
+    console.warn('_repararEmpresaMovimientos:', e.message);
+  }
+}
+
 async function cargarListaConciliaciones() {
   const container = document.getElementById('conciliaciones-previas-container');
   if (!container) return;
@@ -5962,6 +5982,7 @@ async function cargarConciliacionGuardada(concId) {
     const conc = concs[0];
     if (!conc) { toast('No se encontró el extracto guardado', false); return; }
 
+    await _repararEmpresaMovimientos(concId);
     const movData = await sbFetch('conciliacion_movimientos', {
       filter: { conciliacion_id: `eq.${concId}` },
       order: 'id.asc'
@@ -14482,6 +14503,7 @@ async function cargarExtractoEnModulo(concId, nombreArchivo) {
   panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
 
   try {
+    await _repararEmpresaMovimientos(concId);
     const [concs, movData] = await Promise.all([
       sbFetch('conciliaciones', { select: '*', filter: { id: `eq.${concId}` } }),
       sbFetch('conciliacion_movimientos', { select: '*', filter: { conciliacion_id: `eq.${concId}` }, order: 'id.asc' })
