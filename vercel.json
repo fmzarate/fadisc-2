@@ -1,7 +1,9 @@
 {
   "rewrites": [
     { "source": "/portal", "destination": "/portal/index.html" },
-    { "source": "/portal/", "destination": "/portal/index.html" }
+    { "source": "/portal/", "destination": "/portal/index.html" },
+    { "source": "/sistema", "destination": "/sistema/index.html" },
+    { "source": "/sistema/", "destination": "/sistema/index.html" }
   ],
   "headers": [
     {
