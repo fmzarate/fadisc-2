@@ -584,7 +584,7 @@ let searchTerm = '';
 async function validarDocumento() {
   const tipo = document.getElementById('f-tipo-doc')?.value;
   const nro = document.getElementById('f-nro-doc')?.value.replace(/[^0-9]/g,'');
-  const result = document.getElementById('rnas-result');
+  const result = document.getElementById('cuit-result') || document.getElementById('rnas-result');
   
   if (!nro) { 
     if(result) result.innerHTML = '<span style="color:var(--amber);font-size:12px">Ingresá un número para validar</span>'; 
@@ -11161,9 +11161,10 @@ function formClientes(d = {}) {
           <div class="form-group">
             <label>Número</label>
             <div style="display:flex;gap:6px">
-              <input id="f-nro-doc" value="${d.numero_documento||''}" placeholder="Ej: 30-50013455-6" style="flex:1" oninput="if(document.getElementById('f-tipo-doc').value==='CUIT')this.value=formatCUIT(this.value)">
-              <button type="button" class="btn btn-ghost btn-sm" onclick="validarDocumento()" style="white-space:nowrap">Validar</button>
+              <input id="f-nro-doc" value="${d.numero_documento||''}" placeholder="Ej: 30-50013455-6" style="flex:1" oninput="const t=document.getElementById('f-tipo-doc').value;if(t==='CUIT'||t==='CUIL'){this.value=formatCUIT(this.value);if(this.value.replace(/\D/g,'').length===11)validarDocumento();}">
+              <button type="button" class="btn btn-ghost btn-sm" onclick="validarDocumento()" style="white-space:nowrap">Consultar ARCA</button>
             </div>
+            <div id="cuit-result" style="margin-top:4px;min-height:16px"></div>
           </div>
           <div class="form-group full"><label>Razón Social *</label><input id="f-nombre" value="${d.nombre||''}" placeholder="Se completa automáticamente o escribí manualmente"></div>
           <div class="form-group"><label>Descripción / Alias</label><input id="f-alias" value="${d.alias||''}" placeholder="Ej: OSDE, Swiss, Galeno..."></div>
@@ -11233,6 +11234,11 @@ function formClientes(d = {}) {
           <label style="display:flex;align-items:flex-start;gap:10px;cursor:pointer;padding:10px;background:#fff;border-radius:6px;border:1px solid var(--border)">
             <input type="checkbox" id="f-req-prestador" ${d.req_nro_prestador?'checked':''} style="width:16px;height:16px;margin-top:2px;cursor:pointer;flex-shrink:0">
             <div><div style="font-weight:500;font-size:13px">Número de Prestador</div><div style="font-size:11.5px;color:var(--text3);margin-top:2px">La obra social requiere indicar el número de prestador en la factura</div></div>
+          </label>
+
+          <label style="display:flex;align-items:flex-start;gap:10px;cursor:pointer;padding:10px;background:#fff;border-radius:6px;border:1px solid var(--border)">
+            <input type="checkbox" id="f-req-afiliado" ${d.req_nro_afiliado?'checked':''} style="width:16px;height:16px;margin-top:2px;cursor:pointer;flex-shrink:0">
+            <div><div style="font-weight:500;font-size:13px">Número de Afiliado</div><div style="font-size:11.5px;color:var(--text3);margin-top:2px">La obra social requiere indicar el número de afiliado en la factura</div></div>
           </label>
 
           <label style="display:flex;align-items:flex-start;gap:10px;cursor:pointer;padding:10px;background:#fff;border-radius:6px;border:1px solid var(--border)">
