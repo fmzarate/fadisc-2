@@ -11945,39 +11945,128 @@ async function renderAnalisis(c) {
   }).length;
 
   c.innerHTML = `
-    <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:20px">
-      <div class="stat-card"><div class="stat-label">Total Concurrentes</div><div class="stat-val">${concurrentes.length}</div></div>
-      <div class="stat-card"><div class="stat-label">Activos</div><div class="stat-val" style="color:var(--green)">${activos}</div></div>
-      <div class="stat-card"><div class="stat-label">Promedio de edad</div><div class="stat-val">${promedioEdad}</div></div>
-      <div class="stat-card"><div class="stat-label">CUD vence en 30 días</div><div class="stat-val" style="color:var(--amber)">${cudProximos}</div></div>
-    </div>
+    <style>
+      .an-viz{color-scheme:light;--an-ing:#257de0;--an-egr:#f47230;--an-net:#5b6170;--an-grid:rgba(0,0,0,.09);--an-surface:#fff;--an-tip-bg:#1b1d24;--an-tip-fg:#fff}
+      .an-filters{display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end;background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:12px 16px;margin-bottom:14px}
+      .an-filters .form-group{margin:0;min-width:170px;flex:1 1 170px}
+      .an-tabs{display:flex;gap:4px;flex-wrap:wrap;border-bottom:1px solid var(--border);margin-bottom:18px}
+      .an-tab{appearance:none;background:none;border:0;border-bottom:2.5px solid transparent;padding:10px 16px;margin-bottom:-1px;font:inherit;font-size:13.5px;font-weight:600;color:var(--text3);cursor:pointer;border-radius:8px 8px 0 0;transition:color .15s,background .15s}
+      .an-tab:hover{color:var(--text);background:var(--bg)}
+      .an-tab.on{color:#2B2FA8;border-bottom-color:#2B2FA8}
+      .an-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin-bottom:18px}
+      .an-kpi{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:14px 16px}
+      .an-kpi .l{font-size:11.5px;color:var(--text3);font-weight:600;letter-spacing:.03em;text-transform:uppercase}
+      .an-kpi .v{font-size:28px;font-weight:700;line-height:1.15;margin-top:4px;color:var(--text);font-variant-numeric:tabular-nums}
+      .an-kpi .d{font-size:12px;color:var(--text2);margin-top:3px}
+      .an-panel{background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:18px 20px;margin-bottom:18px}
+      .an-panel h3{font-size:14.5px;font-weight:700;margin:0 0 2px;color:var(--text)}
+      .an-panel .sub{font-size:12px;color:var(--text3);margin-bottom:12px}
+      .an-pills{display:inline-flex;background:var(--bg);border:1px solid var(--border);border-radius:10px;padding:3px;gap:2px}
+      .an-pill{appearance:none;border:0;background:none;font:inherit;font-size:12.5px;font-weight:600;color:var(--text2);padding:5px 12px;border-radius:8px;cursor:pointer}
+      .an-pill.on{background:var(--surface);color:var(--text);box-shadow:0 1px 3px rgba(0,0,0,.12)}
+      .an-legend{display:flex;gap:16px;flex-wrap:wrap;font-size:12px;color:var(--text2);margin-bottom:6px}
+      .an-legend i{display:inline-block;vertical-align:middle;margin-right:6px}
+      .an-chartwrap{position:relative;overflow-x:auto}
+      .an-hit{fill:transparent;cursor:pointer;outline:none}
+      .an-hit:hover,.an-hit:focus{fill:currentColor;fill-opacity:.06}
+      .an-tip{position:absolute;pointer-events:none;background:var(--an-tip-bg);color:var(--an-tip-fg);border-radius:10px;padding:9px 12px;font-size:12px;line-height:1.5;box-shadow:0 6px 20px rgba(0,0,0,.25);z-index:5;min-width:150px;display:none}
+      .an-tip b{font-size:13px}
+      .an-tip .r{display:flex;align-items:center;gap:8px;justify-content:space-between}
+      .an-tip .k{display:inline-block;width:14px;height:3px;border-radius:2px;margin-right:6px;vertical-align:middle}
+      .an-hbar{display:grid;grid-template-columns:minmax(90px,200px) 1fr 44px;gap:10px;align-items:center;margin:7px 0;font-size:12.5px}
+      .an-hbar .t{height:12px;background:var(--bg);border-radius:6px;overflow:hidden}
+      .an-hbar .f{height:100%;background:var(--an-ing);border-radius:0 6px 6px 0;transition:opacity .15s}
+      .an-hbar:hover .f{opacity:.78}
+      .an-hbar .n{text-align:right;font-weight:700;font-variant-numeric:tabular-nums}
+      .an-two{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:18px}
+      .an-delta{font-weight:700}
+      details.an-det summary{cursor:pointer;font-size:12.5px;font-weight:600;color:var(--text2);margin-top:12px}
+    </style>
 
-    <div class="card" style="margin-bottom:20px">
-      <div class="card-header">
-        <span class="card-title">Histórico de ingresos y egresos</span>
-        <select id="an-hist-rango" onchange="renderAnalisisHistorico()" style="padding:6px 10px;border:1px solid var(--border);border-radius:8px;font-size:12.5px;background:var(--surface);color:var(--text)">
-          <option value="6">Últimos 6 meses</option>
-          <option value="12" selected>Últimos 12 meses</option>
-          <option value="24">Últimos 24 meses</option>
-          <option value="0">Todo el histórico</option>
+    <div class="an-viz">
+    <div class="an-filters">
+      <div class="form-group">
+        <label>Obra Social</label>
+        <select id="an-cliente" onchange="filtrarAnalisis()">
+          <option value="">Todas</option>
+          ${clientes.map(cl=>`<option value="${cl.id}">${escHtmlS(cl.alias||cl.nombre)}</option>`).join('')}
         </select>
       </div>
-      <div class="card-body">
-        <div style="font-size:12px;color:var(--text3);margin-bottom:10px">Se ajusta con los filtros de Obra Social, Prestación y Sede del listado de más abajo.</div>
-        <div id="an-hist-chart" style="overflow-x:auto"></div>
-        <div id="an-hist-table" style="overflow-x:auto;margin-top:14px"></div>
+      <div class="form-group">
+        <label>Prestación</label>
+        <select id="an-prestacion" onchange="filtrarAnalisis()">
+          <option value="">Todas</option>
+          ${prestaciones.map(p=>`<option value="${p.id}">${escHtmlS(p.nombre)}</option>`).join('')}
+        </select>
+      </div>
+      <div class="form-group">
+        <label>Sede</label>
+        <select id="an-sede" onchange="filtrarAnalisis()">
+          <option value="">Todas</option>
+          ${[...new Set(concurrentes.map(c=>c.sede).filter(Boolean))].sort().map(s=>`<option value="${escHtmlS(s)}">${escHtmlS(s)}</option>`).join('')}
+        </select>
       </div>
     </div>
 
-    <div class="card" style="margin-bottom:20px">
-      <div class="card-header">
-        <span class="card-title">Informe de suspendidos (períodos no facturados)</span>
-        <button class="btn btn-ghost" onclick="exportarSuspensionesExcel()" style="border-color:#166534;color:#166534">
-          <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-          Exportar Excel
-        </button>
+    <div class="an-tabs" role="tablist">
+      <button class="an-tab" id="an-tabbtn-resumen" role="tab" onclick="anTab('resumen')">Resumen</button>
+      <button class="an-tab" id="an-tabbtn-movimientos" role="tab" onclick="anTab('movimientos')">Ingresos y egresos</button>
+      <button class="an-tab" id="an-tabbtn-suspendidos" role="tab" onclick="anTab('suspendidos')">Suspendidos</button>
+      <button class="an-tab" id="an-tabbtn-listado" role="tab" onclick="anTab('listado')">Listado</button>
+    </div>
+
+    <!-- RESUMEN -->
+    <div id="an-tab-resumen">
+      <div class="an-kpis" id="an-res-kpis"></div>
+      <div class="an-two">
+        <div class="an-panel"><h3>Activos por Obra Social</h3><div class="sub">Concurrentes con estado Activo</div><div id="an-res-os"></div></div>
+        <div class="an-panel"><h3>Activos por Prestación</h3><div class="sub">Concurrentes con estado Activo</div><div id="an-res-prest"></div></div>
+        <div class="an-panel"><h3>Activos por Sede</h3><div class="sub">Concurrentes con estado Activo</div><div id="an-res-sede"></div></div>
       </div>
-      <div class="card-body">
+    </div>
+
+    <!-- INGRESOS Y EGRESOS -->
+    <div id="an-tab-movimientos" hidden>
+      <div class="an-kpis" id="an-mov-kpis"></div>
+      <div class="an-panel">
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;margin-bottom:6px">
+          <div><h3>Ingresos y egresos por mes</h3><div class="sub" style="margin-bottom:0">Hacé clic en un mes para ver quiénes ingresaron y egresaron.</div></div>
+          <div class="an-pills" id="an-hist-pills">
+            <button class="an-pill" data-r="6" onclick="anSetRango(6)">6 meses</button>
+            <button class="an-pill on" data-r="12" onclick="anSetRango(12)">12 meses</button>
+            <button class="an-pill" data-r="24" onclick="anSetRango(24)">24 meses</button>
+            <button class="an-pill" data-r="0" onclick="anSetRango(0)">Todo</button>
+          </div>
+        </div>
+        <div class="an-chartwrap" id="an-hist-wrap">
+          <div id="an-hist-chart"></div>
+          <div class="an-tip" id="an-tip"></div>
+        </div>
+        <details class="an-det"><summary>Ver como tabla</summary><div id="an-hist-table" style="overflow-x:auto;margin-top:8px"></div></details>
+      </div>
+      <div class="an-panel">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:10px">
+          <div><h3>Detalle de concurrentes</h3><div class="sub" style="margin-bottom:0" id="an-det-sub"></div></div>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+            <select id="an-mes-sel" onchange="anSelMes(this.value)" style="padding:6px 10px;border:1px solid var(--border);border-radius:8px;font-size:12.5px;background:var(--surface);color:var(--text)"></select>
+            <button class="btn btn-ghost" onclick="exportarMovimientosExcel()" style="border-color:#166534;color:#166534">Exportar Excel</button>
+          </div>
+        </div>
+        <div class="an-two">
+          <div><div style="font-weight:700;font-size:13px;margin-bottom:6px;color:var(--text)"><span class="an-legend" style="display:inline"><i style="width:10px;height:10px;border-radius:3px;background:var(--an-ing)"></i></span>Ingresos <span id="an-det-ni" style="color:var(--text3);font-weight:600"></span></div><div id="an-det-ing" style="overflow-x:auto"></div></div>
+          <div><div style="font-weight:700;font-size:13px;margin-bottom:6px;color:var(--text)"><span class="an-legend" style="display:inline"><i style="width:10px;height:10px;border-radius:3px;background:var(--an-egr)"></i></span>Egresos (bajas) <span id="an-det-ne" style="color:var(--text3);font-weight:600"></span></div><div id="an-det-egr" style="overflow-x:auto"></div></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- SUSPENDIDOS -->
+    <div id="an-tab-suspendidos" hidden>
+      <div class="an-kpis" id="an-susp-kpis"></div>
+      <div class="an-panel">
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;margin-bottom:10px">
+          <div><h3>Informe de suspendidos</h3><div class="sub" style="margin-bottom:0">Períodos no facturados y motivo registrado.</div></div>
+          <button class="btn btn-ghost" onclick="exportarSuspensionesExcel()" style="border-color:#166534;color:#166534">Exportar Excel</button>
+        </div>
         <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px">
           <div class="form-group" style="min-width:150px">
             <label>Mostrar</label>
@@ -11995,7 +12084,7 @@ async function renderAnalisis(c) {
         <div style="overflow-x:auto">
           <table class="table">
             <thead><tr>
-              <th>Concurrente</th><th>DNI</th><th>Obra Social</th><th>Prestación</th>
+              <th>Apellido y nombre</th><th>DNI</th><th>Obra Social</th><th>Prestación</th>
               <th>Período no facturado</th><th>Desde</th><th>Hasta</th><th>Días</th><th>Motivo</th>
             </tr></thead>
             <tbody id="an-susp-tbody"></tbody>
@@ -12005,40 +12094,20 @@ async function renderAnalisis(c) {
       </div>
     </div>
 
-    <div class="card">
-      <div class="card-header">
-        <span class="card-title">Listado completo de concurrentes</span>
-        <button class="btn btn-ghost" onclick="exportarAnalisisExcel()" style="border-color:#166534;color:#166534">
-          <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-          Exportar Excel
-        </button>
-      </div>
-      <div class="card-body">
-        <div style="display:grid;grid-template-columns:1fr 1fr 1fr 1fr 1fr 120px;gap:10px;margin-bottom:14px">
+    <!-- LISTADO -->
+    <div id="an-tab-listado" hidden>
+      <div class="an-panel">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px">
+          <h3 style="margin:0">Listado completo de concurrentes</h3>
+          <button class="btn btn-ghost" onclick="exportarAnalisisExcel()" style="border-color:#166534;color:#166534">
+            <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            Exportar Excel
+          </button>
+        </div>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;margin-bottom:14px">
           <div class="form-group">
-            <label>Buscar nombre / DNI</label>
-            <input id="an-search" placeholder="Nombre o DNI..." oninput="filtrarAnalisis()">
-          </div>
-          <div class="form-group">
-            <label>Obra Social</label>
-            <select id="an-cliente" onchange="filtrarAnalisis()">
-              <option value="">Todas</option>
-              ${clientes.map(cl=>`<option value="${cl.id}">${cl.alias||cl.nombre}</option>`).join('')}
-            </select>
-          </div>
-          <div class="form-group">
-            <label>Prestación</label>
-            <select id="an-prestacion" onchange="filtrarAnalisis()">
-              <option value="">Todas</option>
-              ${prestaciones.map(p=>`<option value="${p.id}">${p.nombre}</option>`).join('')}
-            </select>
-          </div>
-          <div class="form-group">
-            <label>Sede</label>
-            <select id="an-sede" onchange="filtrarAnalisis()">
-              <option value="">Todas</option>
-              ${[...new Set(concurrentes.map(c=>c.sede).filter(Boolean))].sort().map(s=>`<option value="${s}">${s}</option>`).join('')}
-            </select>
+            <label>Buscar apellido, nombre o DNI</label>
+            <input id="an-search" placeholder="Apellido, nombre o DNI..." oninput="filtrarAnalisis()">
           </div>
           <div class="form-group">
             <label>Estado</label>
@@ -12062,7 +12131,7 @@ async function renderAnalisis(c) {
         <div style="overflow-x:auto">
           <table class="table" id="an-tabla">
             <thead><tr>
-              <th>Nombre</th><th>DNI</th><th>Edad</th><th>Obra Social</th><th>Prestación</th>
+              <th>Apellido y nombre</th><th>DNI</th><th>Edad</th><th>Obra Social</th><th>Prestación</th>
               <th>Sede</th><th>Dependencia</th><th>Estado</th>
               <th>F. Ingreso</th><th>F. Egreso</th><th>Vto. CUD</th>
               <th>Aut. Desde</th><th>Aut. Hasta</th>
@@ -12072,8 +12141,10 @@ async function renderAnalisis(c) {
         </div>
         <div id="an-count" style="font-size:12px;color:var(--text3);margin-top:10px"></div>
       </div>
+    </div>
     </div>`;
 
+  anTab(window._anTab || 'resumen');
   filtrarAnalisis();
 }
 
@@ -12103,6 +12174,7 @@ function filtrarAnalisis() {
     if (sede && r.sede !== sede) return false;
     return true;
   });
+  renderAnalisisResumen();
   renderAnalisisHistorico();
   renderAnalisisSuspendidos();
 
@@ -12133,67 +12205,214 @@ function filtrarAnalisis() {
 }
 
 
+// ── NAVEGACIÓN POR SECCIONES ─────────────────────────────────
+function anTab(t) {
+  window._anTab = t;
+  ['resumen','movimientos','suspendidos','listado'].forEach(n => {
+    const p = document.getElementById('an-tab-' + n), b = document.getElementById('an-tabbtn-' + n);
+    if (p) p.hidden = (n !== t);
+    if (b) { b.classList.toggle('on', n === t); b.setAttribute('aria-selected', n === t ? 'true' : 'false'); }
+  });
+}
+function anSetRango(r) {
+  window._anRango = r;
+  document.querySelectorAll('#an-hist-pills .an-pill').forEach(b => b.classList.toggle('on', parseInt(b.dataset.r) === r));
+  renderAnalisisHistorico();
+}
+function anSelMes(k) { window._anMes = k; renderAnalisisDetalle(); renderAnalisisHistorico(true); }
+
+function anTendencia(n, ref) {
+  const d = n - ref;
+  return `<span class="an-delta">${d > 0 ? '▲ +' + d : d < 0 ? '▼ ' + d : '＝ 0'}</span> vs. mes anterior`;
+}
+function anCompararNombres(a, b) { return String(a.nombre||'').localeCompare(String(b.nombre||''), 'es', { sensitivity: 'base' }); }
+
+// ── RESUMEN ──────────────────────────────────────────────────
+function anBarrasH(elId, mapa, vacio) {
+  const el = document.getElementById(elId); if (!el) return;
+  let items = Object.entries(mapa).map(([label, value]) => ({ label, value })).sort((a,b) => b.value - a.value);
+  if (items.length > 8) { const resto = items.slice(7).reduce((a,x) => a + x.value, 0); items = items.slice(0,7).concat([{ label: 'Otras', value: resto }]); }
+  if (!items.length) { el.innerHTML = `<div style="color:var(--text3);font-size:12.5px;padding:10px 0">${vacio || 'Sin datos'}</div>`; return; }
+  const max = Math.max(...items.map(x => x.value));
+  el.innerHTML = items.map(x => `<div class="an-hbar" title="${escHtmlS(x.label)}: ${x.value}">
+    <div style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text2)">${escHtmlS(x.label)}</div>
+    <div class="t"><div class="f" style="width:${Math.max(2, x.value / max * 100)}%"></div></div>
+    <div class="n">${x.value}</div></div>`).join('');
+}
+function renderAnalisisResumen() {
+  const base = window._anBase || [];
+  const k = document.getElementById('an-res-kpis'); if (!k) return;
+  const activos = base.filter(r => r.estado === 'Activo');
+  const susp = base.filter(r => r.estado === 'Suspendido').length;
+  const bajas = base.filter(r => r.estado === 'Inactivo').length;
+  const edades = base.filter(r => r.fecha_nacimiento && r.estado === 'Activo').map(r => calcularEdad(r.fecha_nacimiento)).filter(x => x !== '' && !isNaN(x));
+  const prom = edades.length ? Math.round(edades.reduce((a,b) => a + b, 0) / edades.length) : '-';
+  const cud = base.filter(r => { const d = diasParaVencer(r.fecha_vencimiento_cud); return d !== null && d >= 0 && d <= 30; }).length;
+  const kp = (l, v, d) => `<div class="an-kpi"><div class="l">${l}</div><div class="v">${v}</div>${d ? `<div class="d">${d}</div>` : ''}</div>`;
+  k.innerHTML = kp('Total concurrentes', base.length) + kp('Activos', activos.length) + kp('Suspendidos', susp) + kp('Bajas de prestación', bajas) + kp('Promedio de edad (activos)', prom) + kp('CUD vence en 30 días', cud);
+  const cuenta = (fn) => { const m = {}; activos.forEach(r => { const kk = fn(r) || 'Sin dato'; m[kk] = (m[kk]||0) + 1; }); return m; };
+  anBarrasH('an-res-os', cuenta(r => r._cliente?.alias || r._cliente?.nombre));
+  anBarrasH('an-res-prest', cuenta(r => r._prestacion?.nombre));
+  anBarrasH('an-res-sede', cuenta(r => r.sede));
+}
+
 // ── HISTÓRICO DE INGRESOS Y EGRESOS ──────────────────────────
-function renderAnalisisHistorico() {
-  const chartEl = document.getElementById('an-hist-chart');
-  const tableEl = document.getElementById('an-hist-table');
-  if (!chartEl || !tableEl) return;
+function anMeses() {
   const base = window._anBase || [];
   const ym = f => f ? String(f).slice(0,7) : null;
   const ing = {}, egr = {};
-  base.forEach(r => {
-    const i = ym(r.fecha_ingreso), e = ym(r.fecha_egreso);
-    if (i) ing[i] = (ing[i]||0) + 1;
-    if (e) egr[e] = (egr[e]||0) + 1;
-  });
-  const hoy = new Date();
-  const finY = hoy.getFullYear(), finM = hoy.getMonth() + 1;
-  const rango = parseInt(document.getElementById('an-hist-rango')?.value || '12');
+  base.forEach(r => { const i = ym(r.fecha_ingreso), e = ym(r.fecha_egreso); if (i) ing[i] = (ing[i]||0) + 1; if (e) egr[e] = (egr[e]||0) + 1; });
+  const hoy = new Date(), finY = hoy.getFullYear(), finM = hoy.getMonth() + 1;
+  const rango = window._anRango === undefined ? 12 : window._anRango;
   let ini;
-  if (rango > 0) {
-    const d = new Date(finY, finM - 1 - (rango - 1), 1);
-    ini = [d.getFullYear(), d.getMonth() + 1];
-  } else {
+  if (rango > 0) { const d = new Date(finY, finM - 1 - (rango - 1), 1); ini = [d.getFullYear(), d.getMonth() + 1]; }
+  else {
     const keys = [...Object.keys(ing), ...Object.keys(egr)].sort();
-    if (!keys.length) { chartEl.innerHTML = '<div style="text-align:center;color:var(--text3);padding:30px">Sin fechas de ingreso/egreso para mostrar</div>'; tableEl.innerHTML = ''; return; }
-    ini = keys[0].split('-').map(Number);
+    ini = keys.length ? keys[0].split('-').map(Number) : [finY, finM];
   }
-  const meses = [];
-  let y = ini[0], m = ini[1];
-  while (y < finY || (y === finY && m <= finM)) {
-    meses.push(y + '-' + String(m).padStart(2,'0'));
-    m++; if (m > 12) { m = 1; y++; }
-  }
-  const datos = meses.map(k => ({ k, i: ing[k]||0, e: egr[k]||0 }));
-  const max = Math.max(1, ...datos.map(d => Math.max(d.i, d.e)));
-  const W = Math.max(640, datos.length * 46), H = 240, P = { l: 34, r: 10, t: 16, b: 38 };
-  const iw = W - P.l - P.r, ih = H - P.t - P.b;
-  const gw = iw / datos.length, bw = Math.min(16, gw * 0.34);
-  const step = Math.max(1, Math.ceil(datos.length / 24));
-  const mostrarVal = datos.length <= 14;
-  let svg = '';
-  const ticks = 4;
-  for (let t = 0; t <= ticks; t++) {
-    const v = Math.round(max * t / ticks), yy = P.t + ih - (ih * t / ticks);
-    svg += `<line x1="${P.l}" x2="${W-P.r}" y1="${yy}" y2="${yy}" stroke="currentColor" opacity="0.1"/><text x="${P.l-6}" y="${yy+4}" text-anchor="end" font-size="10" fill="currentColor" opacity="0.5">${v}</text>`;
-  }
-  datos.forEach((d, idx) => {
-    const cx = P.l + gw * idx + gw / 2;
-    const hI = ih * d.i / max, hE = ih * d.e / max;
-    svg += `<rect x="${cx-bw-1}" y="${P.t+ih-hI}" width="${bw}" height="${hI}" rx="3" fill="#2B2FA8"><title>${fmtPeriodoS(d.k)} · Ingresos: ${d.i}</title></rect>`;
-    svg += `<rect x="${cx+1}" y="${P.t+ih-hE}" width="${bw}" height="${hE}" rx="3" fill="#f59e0b"><title>${fmtPeriodoS(d.k)} · Egresos: ${d.e}</title></rect>`;
-    if (mostrarVal) {
-      if (d.i) svg += `<text x="${cx-bw/2-1}" y="${P.t+ih-hI-4}" text-anchor="middle" font-size="10" font-weight="600" fill="#2B2FA8">${d.i}</text>`;
-      if (d.e) svg += `<text x="${cx+bw/2+1}" y="${P.t+ih-hE-4}" text-anchor="middle" font-size="10" font-weight="600" fill="#b45309">${d.e}</text>`;
-    }
-    if (idx % step === 0) svg += `<text x="${cx}" y="${H-P.b+16}" text-anchor="middle" font-size="10" fill="currentColor" opacity="0.6">${fmtPeriodoS(d.k)}</text>`;
-  });
-  const legend = `<div style="display:flex;gap:16px;font-size:12px;color:var(--text2);margin-bottom:6px"><span><span style="display:inline-block;width:10px;height:10px;border-radius:3px;background:#2B2FA8;margin-right:5px"></span>Ingresos</span><span><span style="display:inline-block;width:10px;height:10px;border-radius:3px;background:#f59e0b;margin-right:5px"></span>Egresos (bajas)</span></div>`;
-  chartEl.innerHTML = legend + `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" style="max-width:100%;min-width:${Math.min(W,640)}px;display:block;color:var(--text)">${svg}</svg>`;
+  const meses = []; let y = ini[0], m = ini[1];
+  while (y < finY || (y === finY && m <= finM)) { meses.push(y + '-' + String(m).padStart(2,'0')); m++; if (m > 12) { m = 1; y++; } }
+  return meses.map(k => ({ k, i: ing[k]||0, e: egr[k]||0, n: (ing[k]||0) - (egr[k]||0) }));
+}
+function anMesLargo(k) {
+  const n = ['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];
+  const [y, m] = k.split('-'); return n[parseInt(m) - 1] + ' ' + y;
+}
+function renderAnalisisHistorico(soloMarca) {
+  const chartEl = document.getElementById('an-hist-chart'), tableEl = document.getElementById('an-hist-table');
+  if (!chartEl || !tableEl) return;
+  const datos = anMeses();
+  const hoyK = new Date().toISOString().slice(0,7);
+  if (window._anMes === undefined || (window._anMes && !datos.some(d => d.k === window._anMes))) window._anMes = datos.some(d => d.k === hoyK) ? hoyK : '';
 
-  const totI = datos.reduce((a,d)=>a+d.i,0), totE = datos.reduce((a,d)=>a+d.e,0);
-  const fila = (lbl, i, e, bold) => { const n = i - e; return `<tr style="${bold?'font-weight:700;background:var(--bg)':''}"><td>${lbl}</td><td style="text-align:center;color:#2B2FA8;font-weight:600">${i}</td><td style="text-align:center;color:#b45309;font-weight:600">${e}</td><td style="text-align:center;font-weight:600;color:${n>0?'var(--green)':n<0?'var(--red)':'var(--text3)'}">${n>0?'+':''}${n}</td></tr>`; };
-  tableEl.innerHTML = `<table class="table"><thead><tr><th>Período</th><th style="text-align:center">Ingresos</th><th style="text-align:center">Egresos</th><th style="text-align:center">Saldo neto</th></tr></thead><tbody>${[...datos].reverse().map(d => fila(fmtPeriodoS(d.k), d.i, d.e)).join('')}${fila('Total del rango', totI, totE, true)}</tbody></table>`;
+  // KPIs
+  const totI = datos.reduce((a,d) => a + d.i, 0), totE = datos.reduce((a,d) => a + d.e, 0), saldo = totI - totE;
+  const act = datos[datos.length - 1] || { i:0, e:0 }, ant = datos[datos.length - 2] || { i:0, e:0 };
+  const kp = (l, v, d) => `<div class="an-kpi"><div class="l">${l}</div><div class="v">${v}</div><div class="d">${d}</div></div>`;
+  const kEl = document.getElementById('an-mov-kpis');
+  if (kEl) kEl.innerHTML =
+    kp('Ingresos del mes', act.i, anTendencia(act.i, ant.i)) +
+    kp('Egresos del mes', act.e, anTendencia(act.e, ant.e)) +
+    kp('Ingresos en el rango', totI, `${datos.length} mes(es)`) +
+    kp('Egresos en el rango', totE, `${datos.length} mes(es)`) +
+    kp('Saldo neto del rango', (saldo > 0 ? '+' : '') + saldo, saldo > 0 ? 'Crece la cartera' : saldo < 0 ? 'Disminuye la cartera' : 'Sin variación');
+
+  // selector de mes del detalle
+  const sel = document.getElementById('an-mes-sel');
+  if (sel && !soloMarca) {
+    sel.innerHTML = '<option value="">Todo el rango</option>' + [...datos].reverse().map(d => `<option value="${d.k}">${anMesLargo(d.k)}</option>`).join('');
+  }
+  if (sel) sel.value = window._anMes || '';
+
+  if (!datos.length || (!totI && !totE)) {
+    chartEl.innerHTML = '<div style="text-align:center;color:var(--text3);padding:40px 0">No hay ingresos ni egresos registrados en este rango.</div>';
+    tableEl.innerHTML = ''; renderAnalisisDetalle(); return;
+  }
+
+  // escala (barras desde 0; el saldo puede ser negativo)
+  const maxBar = Math.max(1, ...datos.map(d => Math.max(d.i, d.e)));
+  const minNet = Math.min(0, ...datos.map(d => d.n)), maxNet = Math.max(0, ...datos.map(d => d.n));
+  const top = Math.max(maxBar, maxNet), bot = minNet;
+  const step = Math.max(1, Math.ceil((top - bot) / 4));
+  const lo = Math.floor(bot / step) * step, hi = Math.ceil(top / step) * step;
+  const W = Math.max(900, datos.length * 44), H = 300, P = { l: 38, r: 12, t: 14, b: 40 };
+  const iw = W - P.l - P.r, ih = H - P.t - P.b;
+  const Y = v => P.t + ih * (hi - v) / (hi - lo);
+  const gw = iw / datos.length, bw = Math.max(6, Math.min(18, gw * 0.32));
+  const lblStep = Math.max(1, Math.ceil(datos.length / 26));
+  const conValores = datos.length <= 14;
+  const baseY = Y(0);
+  const bar = (x, v, cls) => {
+    if (!v) return '';
+    const y = Y(v), h = baseY - y, r = Math.min(4, h / 2, bw / 2);
+    return `<path d="M${x},${baseY} L${x},${y + r} Q${x},${y} ${x + r},${y} L${x + bw - r},${y} Q${x + bw},${y} ${x + bw},${y + r} L${x + bw},${baseY} Z" style="fill:var(--an-${cls})"/>`;
+  };
+  let g = '';
+  for (let v = lo; v <= hi; v += step) {
+    g += `<line x1="${P.l}" x2="${W - P.r}" y1="${Y(v)}" y2="${Y(v)}" style="stroke:var(--an-grid)" stroke-width="${v === 0 ? 1.5 : 1}"/><text x="${P.l - 8}" y="${Y(v) + 4}" text-anchor="end" font-size="10.5" fill="currentColor" opacity=".55">${v}</text>`;
+  }
+  const pts = [];
+  datos.forEach((d, idx) => {
+    const cx = P.l + gw * idx + gw / 2, xi = cx - bw - 1, xe = cx + 1;
+    if (d.k === window._anMes) g += `<rect x="${P.l + gw * idx + 2}" y="${P.t}" width="${gw - 4}" height="${ih}" rx="6" fill="currentColor" opacity=".07"/>`;
+    g += bar(xi, d.i, 'ing') + bar(xe, d.e, 'egr');
+    if (conValores) {
+      if (d.i) g += `<text x="${xi + bw / 2}" y="${Y(d.i) - 5}" text-anchor="middle" font-size="10.5" font-weight="700" fill="currentColor">${d.i}</text>`;
+      if (d.e) g += `<text x="${xe + bw / 2}" y="${Y(d.e) - 5}" text-anchor="middle" font-size="10.5" font-weight="700" fill="currentColor">${d.e}</text>`;
+    }
+    pts.push([cx, Y(d.n)]);
+    if (idx % lblStep === 0 || d.k === window._anMes) g += `<text x="${cx}" y="${H - P.b + 18}" text-anchor="middle" font-size="10.5" fill="currentColor" opacity="${d.k === window._anMes ? 1 : .6}" font-weight="${d.k === window._anMes ? 700 : 400}">${fmtPeriodoS(d.k)}</text>`;
+  });
+  g += `<polyline points="${pts.map(p => p.join(',')).join(' ')}" fill="none" style="stroke:var(--an-net)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
+  pts.forEach(p => { g += `<circle cx="${p[0]}" cy="${p[1]}" r="4" style="fill:var(--an-net);stroke:var(--an-surface)" stroke-width="2"/>`; });
+  datos.forEach((d, idx) => {
+    g += `<rect class="an-hit" tabindex="0" role="button" aria-label="${anMesLargo(d.k)}: ${d.i} ingresos, ${d.e} egresos, saldo ${d.n}" data-k="${d.k}" x="${P.l + gw * idx}" y="${P.t}" width="${gw}" height="${ih + 24}"/>`;
+  });
+  const legend = `<div class="an-legend"><span><i style="width:11px;height:11px;border-radius:3px;background:var(--an-ing)"></i>Ingresos</span><span><i style="width:11px;height:11px;border-radius:3px;background:var(--an-egr)"></i>Egresos (bajas)</span><span><i style="width:16px;height:3px;border-radius:2px;background:var(--an-net)"></i>Saldo neto</span></div>`;
+  chartEl.innerHTML = legend + `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Ingresos y egresos de concurrentes por mes" style="width:100%;min-width:${Math.min(W, 720)}px;height:auto;display:block;color:var(--text)">${g}</svg>`;
+
+  // tooltip + clic (nombres de mes como texto, nunca HTML de datos)
+  const tip = document.getElementById('an-tip'), wrap = document.getElementById('an-hist-wrap');
+  const fila = (cls, lbl, val) => { const r = document.createElement('div'); r.className = 'r'; const a = document.createElement('span'); const k = document.createElement('span'); k.className = 'k'; k.style.background = `var(--an-${cls})`; a.appendChild(k); a.appendChild(document.createTextNode(lbl)); const b = document.createElement('b'); b.textContent = val; r.appendChild(a); r.appendChild(b); return r; };
+  const mostrar = (rect, ev) => {
+    const d = datos.find(x => x.k === rect.dataset.k); if (!d) return;
+    tip.textContent = '';
+    const t = document.createElement('div'); t.style.cssText = 'font-weight:700;margin-bottom:4px;text-transform:capitalize'; t.textContent = anMesLargo(d.k); tip.appendChild(t);
+    tip.appendChild(fila('ing', 'Ingresos', d.i)); tip.appendChild(fila('egr', 'Egresos', d.e)); tip.appendChild(fila('net', 'Saldo neto', (d.n > 0 ? '+' : '') + d.n));
+    tip.style.display = 'block';
+    const wr = wrap.getBoundingClientRect(), rr = rect.getBoundingClientRect();
+    let x = rr.left - wr.left + wrap.scrollLeft + rr.width / 2 + 12; const tw = tip.offsetWidth;
+    if (x + tw > wrap.scrollLeft + wrap.clientWidth) x = rr.left - wr.left + wrap.scrollLeft + rr.width / 2 - tw - 12;
+    tip.style.left = Math.max(0, x) + 'px'; tip.style.top = '40px';
+  };
+  chartEl.querySelectorAll('.an-hit').forEach(r => {
+    r.addEventListener('pointermove', ev => mostrar(r, ev)); r.addEventListener('focus', ev => mostrar(r, ev));
+    r.addEventListener('pointerleave', () => { tip.style.display = 'none'; }); r.addEventListener('blur', () => { tip.style.display = 'none'; });
+    r.addEventListener('click', () => anSelMes(window._anMes === r.dataset.k ? '' : r.dataset.k));
+    r.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); anSelMes(window._anMes === r.dataset.k ? '' : r.dataset.k); } });
+  });
+
+  // tabla (vista alternativa)
+  const fl = (lbl, i, e, bold) => { const n = i - e; return `<tr style="${bold ? 'font-weight:700;background:var(--bg)' : ''}"><td>${lbl}</td><td style="text-align:center">${i}</td><td style="text-align:center">${e}</td><td style="text-align:center;font-weight:600">${n > 0 ? '▲ +' + n : n < 0 ? '▼ ' + n : '＝ 0'}</td></tr>`; };
+  tableEl.innerHTML = `<table class="table"><thead><tr><th>Período</th><th style="text-align:center">Ingresos</th><th style="text-align:center">Egresos</th><th style="text-align:center">Saldo neto</th></tr></thead><tbody>${[...datos].reverse().map(d => fl(fmtPeriodoS(d.k), d.i, d.e)).join('')}${fl('Total del rango', totI, totE, true)}</tbody></table>`;
+  if (!soloMarca) renderAnalisisDetalle();
+}
+
+// Detalle nominal: quiénes ingresaron / egresaron (Apellido y nombre)
+function anMovimientos() {
+  const base = window._anBase || [];
+  const k = window._anMes || '';
+  const rangoKeys = new Set(anMeses().map(d => d.k));
+  const dentro = f => { if (!f) return false; const m = String(f).slice(0,7); return k ? m === k : rangoKeys.has(m); };
+  return {
+    ing: base.filter(r => dentro(r.fecha_ingreso)).sort((a,b) => String(a.fecha_ingreso).localeCompare(String(b.fecha_ingreso)) || anCompararNombres(a,b)),
+    egr: base.filter(r => dentro(r.fecha_egreso)).sort((a,b) => String(a.fecha_egreso).localeCompare(String(b.fecha_egreso)) || anCompararNombres(a,b))
+  };
+}
+function renderAnalisisDetalle() {
+  const ei = document.getElementById('an-det-ing'), ee = document.getElementById('an-det-egr');
+  if (!ei || !ee) return;
+  const { ing, egr } = anMovimientos();
+  const k = window._anMes || '';
+  document.getElementById('an-det-sub').textContent = k ? anMesLargo(k) : 'Todo el rango seleccionado';
+  document.getElementById('an-det-ni').textContent = '(' + ing.length + ')';
+  document.getElementById('an-det-ne').textContent = '(' + egr.length + ')';
+  const os = r => escHtmlS(r._cliente?.alias || r._cliente?.nombre || '-');
+  const tb = (rows, campo, motivo) => rows.length ? `<table class="table"><thead><tr><th>Apellido y nombre</th><th>DNI</th><th>Obra Social</th><th>${motivo ? 'Egreso' : 'Ingreso'}</th>${motivo ? '<th>Motivo</th>' : ''}</tr></thead><tbody>${rows.map(r => `<tr><td style="font-weight:500">${escHtmlS(r.nombre)}</td><td>${escHtmlS(r.dni || '')}</td><td>${os(r)}</td><td>${formatDate(r[campo])}</td>${motivo ? `<td style="min-width:140px">${escHtmlS(r.motivo_egreso || '—')}</td>` : ''}</tr>`).join('')}</tbody></table>` : '<div style="color:var(--text3);font-size:12.5px;padding:8px 0">Sin movimientos</div>';
+  ei.innerHTML = tb(ing, 'fecha_ingreso', false);
+  ee.innerHTML = tb(egr, 'fecha_egreso', true);
+}
+function exportarMovimientosExcel() {
+  const { ing, egr } = anMovimientos();
+  if (!ing.length && !egr.length) { toast('No hay movimientos para exportar', false); return; }
+  const headers = ['Movimiento','Apellido y nombre','DNI','Obra Social','Fecha','Motivo de egreso'];
+  const os = r => r._cliente?.alias || r._cliente?.nombre || '';
+  const rows = [...ing.map(r => ['Ingreso', r.nombre||'', r.dni||'', os(r), formatDate(r.fecha_ingreso), '']), ...egr.map(r => ['Egreso (baja)', r.nombre||'', r.dni||'', os(r), formatDate(r.fecha_egreso), r.motivo_egreso||''])];
+  const csv = '﻿' + [headers, ...rows].map(r => r.map(v => `"${String(v).replace(/"/g,'""')}"`).join(';')).join('\n');
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob); const a = document.createElement('a');
+  a.href = url; a.download = `FADISC_Ingresos_Egresos_${window._anMes || 'rango'}_${new Date().toISOString().slice(0,10)}.csv`;
+  a.click(); URL.revokeObjectURL(url); toast('Exportado correctamente');
 }
 
 // ── INFORME DE SUSPENDIDOS ───────────────────────────────────
@@ -12208,7 +12427,8 @@ function getSuspensionesFiltradas() {
     if (est === 'cerrada' && !x.fecha_hasta) return false;
     if (per && String(x.periodo_no_facturado||'').slice(0,7) !== per) return false;
     return true;
-  }).map(x => ({ ...x, _c: porId[x.concurrente_id] }));
+  }).map(x => ({ ...x, _c: porId[x.concurrente_id] }))
+    .sort((a,b) => String(a._c.nombre||'').localeCompare(String(b._c.nombre||''), 'es', { sensitivity: 'base' }) || String(b.fecha_desde).localeCompare(String(a.fecha_desde)));
 }
 function diasSusp(x) {
   const d = new Date(x.fecha_desde + 'T00:00:00'), h = x.fecha_hasta ? new Date(x.fecha_hasta + 'T00:00:00') : new Date();
@@ -12223,6 +12443,12 @@ function renderAnalisisSuspendidos() {
     return;
   }
   const list = getSuspensionesFiltradas();
+  const kEl = document.getElementById('an-susp-kpis');
+  if (kEl) {
+    const vig = list.filter(x => !x.fecha_hasta).length;
+    const kp = (l, v, d) => `<div class="an-kpi"><div class="l">${l}</div><div class="v">${v}</div><div class="d">${d}</div></div>`;
+    kEl.innerHTML = kp('Suspensiones vigentes', vig, 'Sin facturar hoy') + kp('Finalizadas', list.length - vig, 'Ya reactivadas o dadas de baja') + kp('Registros mostrados', list.length, 'Según los filtros');
+  }
   tb.innerHTML = list.map(x => `<tr>
     <td style="font-weight:500">${escHtmlS(x._c.nombre)}</td>
     <td>${escHtmlS(x._c.dni||'')}</td>
