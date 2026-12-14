@@ -572,7 +572,7 @@ async function sbGetValidToken() {
 
 // ===== MULTI-EMPRESA =====
 let empresaActual = null; // fila completa de la tabla 'empresas' actualmente logueada
-const TABLAS_MULTIEMPRESA = ['concurrentes','clientes','prestaciones','aranceles','comprobantes','recibos','configuracion','operadores','tareas_recurrentes','conciliaciones','conciliacion_movimientos'];
+const TABLAS_MULTIEMPRESA = ['concurrentes','clientes','prestaciones','aranceles','comprobantes','recibos','configuracion','operadores','tareas_recurrentes','conciliaciones','conciliacion_movimientos','suspensiones'];
 
 let currentSection = 'concurrentes';
 let editId = null;
@@ -653,7 +653,22 @@ function toggleArancelDep(checked) {
 
 function toggleSuspension(estado) {
   const grupo = document.getElementById('grupo-suspension');
-  if (grupo) grupo.style.display = estado === 'Suspendido' ? 'flex' : 'none';
+  if (grupo) grupo.style.display = estado === 'Suspendido' ? 'block' : 'none';
+}
+
+// Rótulo visible del estado de un concurrente ('Inactivo' en la base = "Baja" en pantalla)
+function estadoLabel(e) { return e === 'Inactivo' ? 'Baja' : (e || ''); }
+function escHtmlS(x) { return String(x == null ? '' : x).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+function fmtPeriodoS(p) { if (!p) return '—'; const [y,m] = String(p).slice(0,7).split('-'); return m + '/' + y; }
+// Historial de suspensiones de un concurrente (ficha)
+function suspHistorialHtml(id) {
+  const l = (window._suspPorConc && window._suspPorConc[id]) || [];
+  if (!l.length) return '';
+  return `<div style="background:#faf5ff;border-radius:8px;padding:10px;border:1px solid #e9d5ff">
+    <div style="font-size:11px;color:#7e22ce;margin-bottom:6px">HISTORIAL DE SUSPENSIONES</div>
+    ${l.map(x => `<div style="font-size:12px;color:#581c87;padding:5px 0;border-top:1px solid #e9d5ff">
+      <b>${formatDate(x.fecha_desde)} → ${x.fecha_hasta ? formatDate(x.fecha_hasta) : 'vigente'}</b>${x.periodo_no_facturado ? ' · Período: ' + fmtPeriodoS(x.periodo_no_facturado) : ''}<br>${escHtmlS(x.motivo)}</div>`).join('')}
+  </div>`;
 }
 
 function calcDiasSuspendido(fecha) {
@@ -749,7 +764,9 @@ function verPaciente(id) {
         <div style="font-size:11px;color:#2B2FA8;margin-bottom:3px">SUSPENSIÓN</div>
         <div style="font-weight:500;color:#2B2FA8">Desde: ${formatDate(row.fecha_suspension)}</div>
         <div style="font-size:13px;color:#2B2FA8;margin-top:4px">🕐 <strong>${calcDiasSuspendido(row.fecha_suspension)}</strong> días suspendido</div>
+        ${(() => { const a = ((window._suspPorConc||{})[id]||[]).find(x => !x.fecha_hasta); return a ? `<div style="font-size:12px;color:#2B2FA8;margin-top:6px;padding-top:6px;border-top:1px solid #c5c9e0"><span style="font-weight:500">Motivo:</span> ${escHtmlS(a.motivo)}${a.periodo_no_facturado ? '<br><span style="font-weight:500">Período no facturado:</span> ' + fmtPeriodoS(a.periodo_no_facturado) : ''}</div>` : ''; })()}
       </div>` : ''}
+      ${suspHistorialHtml(id)}
       <div style="background:var(--bg);border-radius:8px;padding:10px">
         <div style="font-size:11px;color:var(--text3);margin-bottom:3px">PRESTACIONES</div>
         <div style="font-weight:500">${prest}</div>
@@ -1021,6 +1038,11 @@ async function renderConcurrentes(c) {
     modulosMap[m.concurrente_id].push(m);
   });
   window._modulosMap = modulosMap;
+  window._suspPorConc = {};
+  try {
+    const suspAll = await sbFetch('suspensiones', { order: 'fecha_desde.desc' });
+    suspAll.forEach(x => { (window._suspPorConc[x.concurrente_id] = window._suspPorConc[x.concurrente_id] || []).push(x); });
+  } catch(e) { console.warn('suspensiones:', e.message); }
   allClientes = clientes;
   allPrestaciones = prestaciones;
   allAranceles = aranceles;
@@ -1180,7 +1202,7 @@ async function renderConcurrentes(c) {
             <td style="font-size:12.5px">${p.fecha_ingreso ? formatDate(p.fecha_ingreso) : '—'}</td>
             <td>${vencBadge}</td>
             <td>
-              <span class="badge ${p.estado === 'Activo' ? 'badge-green' : p.estado === 'Suspendido' ? 'badge-blue' : 'badge-amber'}">${p.estado}</span>
+              <span class="badge ${p.estado === 'Activo' ? 'badge-green' : p.estado === 'Suspendido' ? 'badge-blue' : 'badge-amber'}">${estadoLabel(p.estado)}</span>
               ${(() => {
                 const auth = getAuthStatus(p);
                 if (!auth) return '';
@@ -1219,7 +1241,7 @@ async function renderConcurrentes(c) {
       </button>
       <button id="filtro-stat-Inactivo" onclick="setConcFiltro('Inactivo')" style="display:inline-flex;align-items:center;gap:6px;padding:5px 13px;border-radius:20px;border:1.5px solid var(--border);background:var(--surface);cursor:pointer;font-size:12.5px;font-weight:600;color:var(--text2);transition:all .15s">
         <span style="width:7px;height:7px;border-radius:50%;background:var(--amber);display:inline-block"></span>
-        <span>Inactivos</span><span style="color:var(--amber)">${inactivos}</span>
+        <span>Bajas</span><span style="color:var(--amber)">${inactivos}</span>
       </button>
       <button id="filtro-stat-Suspendido" onclick="setConcFiltro('Suspendido')" style="display:inline-flex;align-items:center;gap:6px;padding:5px 13px;border-radius:20px;border:1.5px solid var(--border);background:var(--surface);cursor:pointer;font-size:12.5px;font-weight:600;color:var(--text2);transition:all .15s">
         <span style="width:7px;height:7px;border-radius:50%;background:#2B2FA8;display:inline-block"></span>
@@ -1323,7 +1345,7 @@ async function renderConcurrentes(c) {
             })()}</td>
                 <td style="font-size:12.5px">${p.fecha_ingreso ? formatDate(p.fecha_ingreso) : '—'}</td>
                 <td>${vencBadge}</td>
-                <td><span class="badge ${p.estado === 'Activo' ? 'badge-green' : p.estado === 'Suspendido' ? 'badge-blue' : 'badge-amber'}">${p.estado}</span></td>
+                <td><span class="badge ${p.estado === 'Activo' ? 'badge-green' : p.estado === 'Suspendido' ? 'badge-blue' : 'badge-amber'}">${estadoLabel(p.estado)}</span></td>
                 <td><div class="td-actions">
                   <button class="btn btn-ghost btn-sm" onclick="openModal('concurrentes','edit',${p.id})">Editar</button>
                   <button class="btn btn-danger btn-sm" onclick="deleteItem('concurrentes',${p.id},'${p.nombre}')">Borrar</button>
@@ -1538,7 +1560,7 @@ async function handleExcelImport(input) {
             <label style="font-size:12px;font-weight:600;color:var(--text2);display:block;margin-bottom:4px">Estado por defecto</label>
             <select id="import-estado" style="padding:7px 10px;border:1px solid var(--border);border-radius:var(--radius-sm);font-size:13px;background:var(--surface);color:var(--text)">
               <option value="Activo" selected>Activo</option>
-              <option value="Inactivo">Inactivo</option>
+              <option value="Inactivo">Baja de prestación</option>
               <option value="Suspendido">Suspendido</option>
             </select>
           </div>
@@ -10398,7 +10420,7 @@ function formConcurrentes(d = {}) {
               </label>
               <select id="f-estado" onchange="toggleSuspension(this.value)" style="font-weight:500">
                 <option ${d.estado==='Activo'||!d.estado?'selected':''}>Activo</option>
-                <option ${d.estado==='Inactivo'?'selected':''}>Inactivo</option>
+                <option value="Inactivo" ${d.estado==='Inactivo'?'selected':''}>Baja de prestación</option>
                 <option ${d.estado==='Suspendido'?'selected':''}>Suspendido</option>
               </select>
             </div>
@@ -10447,7 +10469,7 @@ function formConcurrentes(d = {}) {
           <div style="background:#fef9f0;border-radius:8px;padding:10px 12px;border:1px solid #fde68a">
             <div style="font-size:10px;font-weight:600;color:#92400e;text-transform:uppercase;letter-spacing:0.06em;margin-bottom:8px">🚪 Egreso</div>
             <div class="form-group">
-              <label>Fecha de egreso <span style="font-size:10px;color:var(--text3)">(→ cambia estado a Inactivo)</span></label>
+              <label>Fecha de egreso <span style="font-size:10px;color:var(--text3)">(→ pasa a Baja de prestación)</span></label>
               <input type="date" id="f-fecha-egreso" value="${d.fecha_egreso||''}" oninput="if(this.value){document.getElementById('f-estado').value='Inactivo';document.getElementById('f-estado').dispatchEvent(new Event('change'));document.getElementById('grupo-motivo').style.display='block'}else{document.getElementById('f-estado').value='Activo';document.getElementById('f-estado').dispatchEvent(new Event('change'));document.getElementById('grupo-motivo').style.display='none'}">
             </div>
             <div id="grupo-motivo" style="display:${d.fecha_egreso?'block':'none'};margin-top:8px">
@@ -10462,6 +10484,14 @@ function formConcurrentes(d = {}) {
             <div class="form-group">
               <label>Fecha de suspensión</label>
               <input type="date" id="f-fecha-suspension" value="${d.fecha_suspension||''}">
+            </div>
+            <div class="form-group" style="margin-top:8px">
+              <label>Período no facturado</label>
+              <input type="month" id="f-susp-periodo" value="${escHtmlS(window._suspAbierta?.periodo_no_facturado||'')}">
+            </div>
+            <div class="form-group" style="margin-top:8px">
+              <label>Motivo de la suspensión <span style="color:#dc2626">*</span></label>
+              <textarea id="f-susp-motivo" rows="2" style="resize:vertical" placeholder="Ej: Falta de autorización vigente, internación, pendiente de CUD...">${escHtmlS(window._suspAbierta?.motivo||'')}</textarea>
             </div>
             ${d.fecha_suspension ? `<div style="margin-top:8px;background:#f3e8ff;border-radius:6px;padding:7px 10px;font-size:12px;color:#7e22ce;font-weight:500">🕐 Días suspendido: <strong>${Math.ceil((new Date() - new Date(d.fecha_suspension)) / (1000*60*60*24))}</strong> días</div>` : ''}
           </div>
@@ -11278,7 +11308,9 @@ async function openModal(type, mode, id) {
   if (!allPrestaciones.length) allPrestaciones = await sbFetch('prestaciones', { order: 'nombre.asc' });
   if (!allAranceles.length) allAranceles = await sbFetch('aranceles', { order: 'nombre.asc' });
   // Load assigned prestaciones and aranceles if editing
+  window._suspAbierta = null;
   if (type === 'concurrentes' && id) {
+    try { const sa = await sbFetch('suspensiones', { filter: { concurrente_id: `eq.${id}`, fecha_hasta: 'is.null' } }); window._suspAbierta = sa[0] || null; } catch(e) { console.warn('suspensiones:', e.message); }
     const cp = await sbFetch('concurrente_prestaciones', { filter: { concurrente_id: `eq.${id}` } });
     const ca = await sbFetch('concurrente_aranceles', { filter: { concurrente_id: `eq.${id}` } });
     if (!editData) editData = {};
@@ -11345,6 +11377,10 @@ async function saveModal() {
     const fechaEgreso = getVal('f-fecha-egreso') || null;
     const estadoFinal = fechaEgreso ? 'Inactivo' : getVal('f-estado');
     const fechaSuspension = estadoFinal === 'Suspendido' ? (getVal('f-fecha-suspension') || null) : null;
+    const suspMotivo = (document.getElementById('f-susp-motivo')?.value || '').trim();
+    const suspPeriodo = document.getElementById('f-susp-periodo')?.value || null;
+    if (estadoFinal === 'Suspendido' && !suspMotivo) { toast('Indicá el motivo de la suspensión', false); return; }
+    window._pendingSusp = { estado: estadoFinal, desde: fechaSuspension || new Date().toISOString().slice(0,10), periodo: suspPeriodo, motivo: suspMotivo, egreso: fechaEgreso };
     const motivoEgreso = fechaEgreso ? (getVal('f-motivo-egreso') || null) : null;
     const checkDep = document.getElementById('f-check-dependencia')?.checked;
     const arancelDepRaw = checkDep ? (getVal('f-arancel-dependencia') || null) : null;
@@ -11421,6 +11457,23 @@ async function saveModal() {
         }
       } catch(junctionErr) {
         console.warn('Error en prestaciones/aranceles (el registro principal fue guardado):', junctionErr.message);
+      }
+      // Registro de suspensiones (historial)
+      try {
+        const ps = window._pendingSusp; window._pendingSusp = undefined;
+        if (ps) {
+          const abiertas = await sbFetch('suspensiones', { filter: { concurrente_id: `eq.${savedId}`, fecha_hasta: 'is.null' } });
+          if (ps.estado === 'Suspendido') {
+            const datosS = { fecha_desde: ps.desde, periodo_no_facturado: ps.periodo || null, motivo: ps.motivo };
+            if (abiertas.length) await sbUpdate('suspensiones', abiertas[0].id, datosS);
+            else await sbInsert('suspensiones', { concurrente_id: savedId, ...datosS });
+          } else if (abiertas.length) {
+            await sbUpdate('suspensiones', abiertas[0].id, { fecha_hasta: ps.egreso || new Date().toISOString().slice(0,10) });
+          }
+        }
+      } catch(suspErr) {
+        console.warn('Error registrando suspensión:', suspErr.message);
+        toast('El paciente se guardó, pero no se pudo registrar la suspensión: ' + suspErr.message, false);
       }
     }
     const wasEdit = !!savedId && !!editId;
@@ -11873,6 +11926,8 @@ async function renderAnalisis(c) {
 
   const clienteMap = Object.fromEntries(clientes.map(cl => [cl.id, cl]));
   const prestacionMap = Object.fromEntries(prestaciones.map(p => [p.id, p]));
+  try { window._analisisSusp = await sbFetch('suspensiones', { order: 'fecha_desde.desc' }); }
+  catch(e) { window._analisisSusp = []; window._analisisSuspErr = e.message; console.warn('suspensiones:', e.message); }
 
   window._analisisData = concurrentes.map(con => ({
     ...con,
@@ -11895,6 +11950,59 @@ async function renderAnalisis(c) {
       <div class="stat-card"><div class="stat-label">Activos</div><div class="stat-val" style="color:var(--green)">${activos}</div></div>
       <div class="stat-card"><div class="stat-label">Promedio de edad</div><div class="stat-val">${promedioEdad}</div></div>
       <div class="stat-card"><div class="stat-label">CUD vence en 30 días</div><div class="stat-val" style="color:var(--amber)">${cudProximos}</div></div>
+    </div>
+
+    <div class="card" style="margin-bottom:20px">
+      <div class="card-header">
+        <span class="card-title">Histórico de ingresos y egresos</span>
+        <select id="an-hist-rango" onchange="renderAnalisisHistorico()" style="padding:6px 10px;border:1px solid var(--border);border-radius:8px;font-size:12.5px;background:var(--surface);color:var(--text)">
+          <option value="6">Últimos 6 meses</option>
+          <option value="12" selected>Últimos 12 meses</option>
+          <option value="24">Últimos 24 meses</option>
+          <option value="0">Todo el histórico</option>
+        </select>
+      </div>
+      <div class="card-body">
+        <div style="font-size:12px;color:var(--text3);margin-bottom:10px">Se ajusta con los filtros de Obra Social, Prestación y Sede del listado de más abajo.</div>
+        <div id="an-hist-chart" style="overflow-x:auto"></div>
+        <div id="an-hist-table" style="overflow-x:auto;margin-top:14px"></div>
+      </div>
+    </div>
+
+    <div class="card" style="margin-bottom:20px">
+      <div class="card-header">
+        <span class="card-title">Informe de suspendidos (períodos no facturados)</span>
+        <button class="btn btn-ghost" onclick="exportarSuspensionesExcel()" style="border-color:#166534;color:#166534">
+          <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          Exportar Excel
+        </button>
+      </div>
+      <div class="card-body">
+        <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px">
+          <div class="form-group" style="min-width:150px">
+            <label>Mostrar</label>
+            <select id="an-susp-estado" onchange="renderAnalisisSuspendidos()">
+              <option value="">Todas</option>
+              <option value="vigente">Vigentes</option>
+              <option value="cerrada">Finalizadas</option>
+            </select>
+          </div>
+          <div class="form-group" style="min-width:170px">
+            <label>Período no facturado</label>
+            <input type="month" id="an-susp-periodo" onchange="renderAnalisisSuspendidos()">
+          </div>
+        </div>
+        <div style="overflow-x:auto">
+          <table class="table">
+            <thead><tr>
+              <th>Concurrente</th><th>DNI</th><th>Obra Social</th><th>Prestación</th>
+              <th>Período no facturado</th><th>Desde</th><th>Hasta</th><th>Días</th><th>Motivo</th>
+            </tr></thead>
+            <tbody id="an-susp-tbody"></tbody>
+          </table>
+        </div>
+        <div id="an-susp-count" style="font-size:12px;color:var(--text3);margin-top:10px"></div>
+      </div>
     </div>
 
     <div class="card">
@@ -11939,7 +12047,7 @@ async function renderAnalisis(c) {
               <option>Activo</option>
               <option>Egresado</option>
               <option>Suspendido</option>
-              <option>Inactivo</option>
+              <option value="Inactivo">Baja de prestación</option>
             </select>
           </div>
           <div class="form-group">
@@ -11988,6 +12096,16 @@ function filtrarAnalisis() {
     return true;
   });
 
+  // Base para histórico e informe de suspendidos: respeta Obra Social / Prestación / Sede (no estado ni búsqueda)
+  window._anBase = (window._analisisData||[]).filter(r => {
+    if (clienteId && String(r.cliente_id) !== clienteId) return false;
+    if (prestacionId && String(r.prestacion_id) !== prestacionId) return false;
+    if (sede && r.sede !== sede) return false;
+    return true;
+  });
+  renderAnalisisHistorico();
+  renderAnalisisSuspendidos();
+
   const tbody = document.getElementById('an-tbody');
   if (!tbody) return;
 
@@ -12002,7 +12120,7 @@ function filtrarAnalisis() {
       <td>${r._prestacion?.nombre||'-'}</td>
       <td>${r.sede||'-'}</td>
       <td style="text-align:center">${r.dependencia ? '<span style="color:var(--accent);font-weight:600">Sí</span>' : 'No'}</td>
-      <td><span class="badge ${r.estado==='Activo'?'badge-green':r.estado==='Egresado'?'badge-red':'badge-amber'}">${r.estado||'-'}</span></td>
+      <td><span class="badge ${r.estado==='Activo'?'badge-green':r.estado==='Egresado'?'badge-red':'badge-amber'}">${estadoLabel(r.estado)||'-'}</span></td>
       <td>${r.fecha_ingreso ? formatDate(r.fecha_ingreso) : '-'}</td>
       <td>${r.fecha_egreso ? formatDate(r.fecha_egreso) : '-'}</td>
       <td style="color:${cudColor};font-weight:${cudColor?'600':'400'}">${r.fecha_vencimiento_cud ? formatDate(r.fecha_vencimiento_cud) : '-'}</td>
@@ -12012,6 +12130,125 @@ function filtrarAnalisis() {
   }).join('') || '<tr><td colspan="13" style="text-align:center;color:var(--text3);padding:30px">Sin resultados</td></tr>';
 
   document.getElementById('an-count').textContent = `Mostrando ${data.length} de ${(window._analisisData||[]).length} concurrentes`;
+}
+
+
+// ── HISTÓRICO DE INGRESOS Y EGRESOS ──────────────────────────
+function renderAnalisisHistorico() {
+  const chartEl = document.getElementById('an-hist-chart');
+  const tableEl = document.getElementById('an-hist-table');
+  if (!chartEl || !tableEl) return;
+  const base = window._anBase || [];
+  const ym = f => f ? String(f).slice(0,7) : null;
+  const ing = {}, egr = {};
+  base.forEach(r => {
+    const i = ym(r.fecha_ingreso), e = ym(r.fecha_egreso);
+    if (i) ing[i] = (ing[i]||0) + 1;
+    if (e) egr[e] = (egr[e]||0) + 1;
+  });
+  const hoy = new Date();
+  const finY = hoy.getFullYear(), finM = hoy.getMonth() + 1;
+  const rango = parseInt(document.getElementById('an-hist-rango')?.value || '12');
+  let ini;
+  if (rango > 0) {
+    const d = new Date(finY, finM - 1 - (rango - 1), 1);
+    ini = [d.getFullYear(), d.getMonth() + 1];
+  } else {
+    const keys = [...Object.keys(ing), ...Object.keys(egr)].sort();
+    if (!keys.length) { chartEl.innerHTML = '<div style="text-align:center;color:var(--text3);padding:30px">Sin fechas de ingreso/egreso para mostrar</div>'; tableEl.innerHTML = ''; return; }
+    ini = keys[0].split('-').map(Number);
+  }
+  const meses = [];
+  let y = ini[0], m = ini[1];
+  while (y < finY || (y === finY && m <= finM)) {
+    meses.push(y + '-' + String(m).padStart(2,'0'));
+    m++; if (m > 12) { m = 1; y++; }
+  }
+  const datos = meses.map(k => ({ k, i: ing[k]||0, e: egr[k]||0 }));
+  const max = Math.max(1, ...datos.map(d => Math.max(d.i, d.e)));
+  const W = Math.max(640, datos.length * 46), H = 240, P = { l: 34, r: 10, t: 16, b: 38 };
+  const iw = W - P.l - P.r, ih = H - P.t - P.b;
+  const gw = iw / datos.length, bw = Math.min(16, gw * 0.34);
+  const step = Math.max(1, Math.ceil(datos.length / 24));
+  const mostrarVal = datos.length <= 14;
+  let svg = '';
+  const ticks = 4;
+  for (let t = 0; t <= ticks; t++) {
+    const v = Math.round(max * t / ticks), yy = P.t + ih - (ih * t / ticks);
+    svg += `<line x1="${P.l}" x2="${W-P.r}" y1="${yy}" y2="${yy}" stroke="currentColor" opacity="0.1"/><text x="${P.l-6}" y="${yy+4}" text-anchor="end" font-size="10" fill="currentColor" opacity="0.5">${v}</text>`;
+  }
+  datos.forEach((d, idx) => {
+    const cx = P.l + gw * idx + gw / 2;
+    const hI = ih * d.i / max, hE = ih * d.e / max;
+    svg += `<rect x="${cx-bw-1}" y="${P.t+ih-hI}" width="${bw}" height="${hI}" rx="3" fill="#2B2FA8"><title>${fmtPeriodoS(d.k)} · Ingresos: ${d.i}</title></rect>`;
+    svg += `<rect x="${cx+1}" y="${P.t+ih-hE}" width="${bw}" height="${hE}" rx="3" fill="#f59e0b"><title>${fmtPeriodoS(d.k)} · Egresos: ${d.e}</title></rect>`;
+    if (mostrarVal) {
+      if (d.i) svg += `<text x="${cx-bw/2-1}" y="${P.t+ih-hI-4}" text-anchor="middle" font-size="10" font-weight="600" fill="#2B2FA8">${d.i}</text>`;
+      if (d.e) svg += `<text x="${cx+bw/2+1}" y="${P.t+ih-hE-4}" text-anchor="middle" font-size="10" font-weight="600" fill="#b45309">${d.e}</text>`;
+    }
+    if (idx % step === 0) svg += `<text x="${cx}" y="${H-P.b+16}" text-anchor="middle" font-size="10" fill="currentColor" opacity="0.6">${fmtPeriodoS(d.k)}</text>`;
+  });
+  const legend = `<div style="display:flex;gap:16px;font-size:12px;color:var(--text2);margin-bottom:6px"><span><span style="display:inline-block;width:10px;height:10px;border-radius:3px;background:#2B2FA8;margin-right:5px"></span>Ingresos</span><span><span style="display:inline-block;width:10px;height:10px;border-radius:3px;background:#f59e0b;margin-right:5px"></span>Egresos (bajas)</span></div>`;
+  chartEl.innerHTML = legend + `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" style="max-width:100%;min-width:${Math.min(W,640)}px;display:block;color:var(--text)">${svg}</svg>`;
+
+  const totI = datos.reduce((a,d)=>a+d.i,0), totE = datos.reduce((a,d)=>a+d.e,0);
+  const fila = (lbl, i, e, bold) => { const n = i - e; return `<tr style="${bold?'font-weight:700;background:var(--bg)':''}"><td>${lbl}</td><td style="text-align:center;color:#2B2FA8;font-weight:600">${i}</td><td style="text-align:center;color:#b45309;font-weight:600">${e}</td><td style="text-align:center;font-weight:600;color:${n>0?'var(--green)':n<0?'var(--red)':'var(--text3)'}">${n>0?'+':''}${n}</td></tr>`; };
+  tableEl.innerHTML = `<table class="table"><thead><tr><th>Período</th><th style="text-align:center">Ingresos</th><th style="text-align:center">Egresos</th><th style="text-align:center">Saldo neto</th></tr></thead><tbody>${[...datos].reverse().map(d => fila(fmtPeriodoS(d.k), d.i, d.e)).join('')}${fila('Total del rango', totI, totE, true)}</tbody></table>`;
+}
+
+// ── INFORME DE SUSPENDIDOS ───────────────────────────────────
+function getSuspensionesFiltradas() {
+  const base = window._anBase || [];
+  const porId = Object.fromEntries(base.map(r => [r.id, r]));
+  const est = document.getElementById('an-susp-estado')?.value || '';
+  const per = document.getElementById('an-susp-periodo')?.value || '';
+  return (window._analisisSusp || []).filter(x => {
+    if (!porId[x.concurrente_id]) return false;
+    if (est === 'vigente' && x.fecha_hasta) return false;
+    if (est === 'cerrada' && !x.fecha_hasta) return false;
+    if (per && String(x.periodo_no_facturado||'').slice(0,7) !== per) return false;
+    return true;
+  }).map(x => ({ ...x, _c: porId[x.concurrente_id] }));
+}
+function diasSusp(x) {
+  const d = new Date(x.fecha_desde + 'T00:00:00'), h = x.fecha_hasta ? new Date(x.fecha_hasta + 'T00:00:00') : new Date();
+  return Math.max(0, Math.ceil((h - d) / 86400000));
+}
+function renderAnalisisSuspendidos() {
+  const tb = document.getElementById('an-susp-tbody');
+  if (!tb) return;
+  if (window._analisisSuspErr) {
+    tb.innerHTML = `<tr><td colspan="9" style="text-align:center;color:var(--amber);padding:24px">⚠ No se pudo leer el registro de suspensiones (¿falta crear la tabla en Supabase?)</td></tr>`;
+    document.getElementById('an-susp-count').textContent = '';
+    return;
+  }
+  const list = getSuspensionesFiltradas();
+  tb.innerHTML = list.map(x => `<tr>
+    <td style="font-weight:500">${escHtmlS(x._c.nombre)}</td>
+    <td>${escHtmlS(x._c.dni||'')}</td>
+    <td>${escHtmlS(x._c._cliente?.alias||x._c._cliente?.nombre||'-')}</td>
+    <td>${escHtmlS(x._c._prestacion?.nombre||'-')}</td>
+    <td style="text-align:center">${fmtPeriodoS(x.periodo_no_facturado)}</td>
+    <td>${formatDate(x.fecha_desde)}</td>
+    <td>${x.fecha_hasta ? formatDate(x.fecha_hasta) : '<span class="badge badge-blue">Vigente</span>'}</td>
+    <td style="text-align:center">${diasSusp(x)}</td>
+    <td style="min-width:220px;white-space:pre-wrap">${escHtmlS(x.motivo)}</td>
+  </tr>`).join('') || '<tr><td colspan="9" style="text-align:center;color:var(--text3);padding:24px">Sin suspensiones registradas</td></tr>';
+  document.getElementById('an-susp-count').textContent = `${list.length} registro(s) de suspensión`;
+}
+function exportarSuspensionesExcel() {
+  const list = getSuspensionesFiltradas();
+  if (!list.length) { toast('No hay suspensiones para exportar', false); return; }
+  const headers = ['Concurrente','DNI','Obra Social','Prestación','Período no facturado','Desde','Hasta','Días','Motivo'];
+  const rows = list.map(x => [x._c.nombre||'', x._c.dni||'', x._c._cliente?.alias||x._c._cliente?.nombre||'', x._c._prestacion?.nombre||'',
+    x.periodo_no_facturado ? fmtPeriodoS(x.periodo_no_facturado) : '', formatDate(x.fecha_desde), x.fecha_hasta ? formatDate(x.fecha_hasta) : 'Vigente', diasSusp(x), x.motivo||'']);
+  const csv = '﻿' + [headers, ...rows].map(r => r.map(v => `"${String(v).replace(/"/g,'""')}"`).join(';')).join('\n');
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = `FADISC_Suspendidos_${new Date().toISOString().slice(0,10)}.csv`;
+  a.click(); URL.revokeObjectURL(url);
+  toast('Exportado correctamente');
 }
 
 function exportarAnalisisExcel() {
@@ -12047,7 +12284,7 @@ function exportarAnalisisExcel() {
     r._prestacion?.nombre||'',
     r.sede||'',
     r.dependencia ? 'Sí' : 'No',
-    r.estado||'',
+    estadoLabel(r.estado)||'',
     r.fecha_ingreso ? formatDate(r.fecha_ingreso) : '',
     r.fecha_egreso ? formatDate(r.fecha_egreso) : '',
     r.fecha_vencimiento_cud ? formatDate(r.fecha_vencimiento_cud) : '',
