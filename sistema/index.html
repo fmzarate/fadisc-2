@@ -691,6 +691,53 @@ function suspHistorialHtml(id) {
   </div>`;
 }
 
+// ----- Aviso informativo en facturación (NO bloquea: solo informa que el período estuvo suspendido) -----
+function suspClavePeriodo(mes, anio) {
+  const idx = (typeof MESES_NAMES !== 'undefined' ? MESES_NAMES : []).findIndex(n => n.toLowerCase() === String(mes || '').toLowerCase());
+  const a = parseInt(anio);
+  if (idx < 0 || !a) return null;
+  return a + '-' + String(idx + 1).padStart(2, '0');
+}
+function suspCubre(x, key) { return !!key && key >= suspDesde(x) && key <= suspFinCubierto(x); }
+const SUSP_AVISO_CSS = 'background:#fffbeb;border:1px solid #fcd34d;border-radius:8px;padding:9px 12px;font-size:12px;color:#92400e;line-height:1.5';
+async function suspAvisoLoteHtml(lote, concs) {
+  const key = suspClavePeriodo(lote && lote.periodo_mes, lote && lote.periodo_anio);
+  if (!key) return '';
+  const susp = await sbFetch('suspensiones', {});
+  const por = Object.fromEntries((concs || []).map(c => [c.id, c]));
+  const hits = susp.filter(x => por[x.concurrente_id] && suspCubre(x, key));
+  if (!hits.length) return '';
+  return `<div style="${SUSP_AVISO_CSS};margin-bottom:16px">
+    <b>⏸ Atención: ${hits.length === 1 ? '1 concurrente estuvo suspendido' : hits.length + ' concurrentes estuvieron suspendidos'} en ${escHtmlS(lote.periodo_mes)} ${escHtmlS(lote.periodo_anio)}</b>
+    ${hits.map(x => `<div>• ${escHtmlS(por[x.concurrente_id].nombre)} — ${escHtmlS(suspRangoTexto(x))}${x.motivo ? ' · ' + escHtmlS(x.motivo) : ''}</div>`).join('')}
+    <div style="margin-top:4px;font-size:11.5px">Es solo un aviso: se pueden facturar igual si corresponde.</div></div>`;
+}
+async function compSuspAvisoActualizar() {
+  const grp = document.getElementById('comp-periodo-group'); if (!grp) return;
+  let box = document.getElementById('comp-susp-aviso');
+  if (!box) { box = document.createElement('div'); box.id = 'comp-susp-aviso'; box.style.cssText = 'grid-column:1/-1'; grp.insertAdjacentElement('afterend', box); }
+  box.innerHTML = '';
+  const concId = document.getElementById('comp-concurrente')?.value;
+  const mes = document.getElementById('comp-periodo-mes')?.value, anio = document.getElementById('comp-periodo-anio')?.value;
+  const key = suspClavePeriodo(mes, anio);
+  if (!concId || !/^\d+$/.test(concId) || !key || grp.style.display === 'none') return;
+  try {
+    const l = await sbFetch('suspensiones', { filter: { concurrente_id: `eq.${concId}` } });
+    if (document.getElementById('comp-concurrente')?.value !== concId || suspClavePeriodo(document.getElementById('comp-periodo-mes')?.value, document.getElementById('comp-periodo-anio')?.value) !== key) return;
+    const hit = l.filter(x => suspCubre(x, key));
+    if (!hit.length) return;
+    box.innerHTML = `<div style="${SUSP_AVISO_CSS};margin-bottom:12px"><b>⏸ Este concurrente estuvo suspendido en ${escHtmlS(mes)} ${escHtmlS(anio)}</b>
+      ${hit.map(x => `<div>${escHtmlS(suspRangoTexto(x))}${x.motivo ? ' · ' + escHtmlS(x.motivo) : ''}</div>`).join('')}
+      <div style="margin-top:4px;font-size:11.5px">Es solo un aviso: podés facturarlo igual si corresponde.</div></div>`;
+  } catch (e) { /* aviso informativo: ante cualquier error no se muestra nada */ }
+}
+['change', 'input'].forEach(ev => document.addEventListener(ev, e => {
+  const id = e.target && e.target.id;
+  if (id === 'comp-concurrente' || id === 'comp-periodo-mes' || id === 'comp-periodo-anio' || id === 'comp-fecha') {
+    clearTimeout(window._compSuspT); window._compSuspT = setTimeout(compSuspAvisoActualizar, 150);
+  }
+}));
+
 // ----- Aviso persistente de suspensiones para revisar -----
 window._suspPend = [];
 async function suspCargarPendientes() {
@@ -3919,6 +3966,8 @@ async function renderLoteDetalle(c, loteId) {
   window._loteAranMap = aranMap;
   window._lotePrestMap = prestMap;
   window._loteId = loteId;
+  window._loteSuspAvisoHtml = '';
+  try { window._loteSuspAvisoHtml = await suspAvisoLoteHtml(lote, window._loteConcurrentesAll); } catch (e) { console.warn('aviso suspensiones:', e.message); }
   // Módulos adicionales
   const modulosMap = {};
   modulosAll.forEach(m => {
@@ -3987,6 +4036,7 @@ async function renderLoteDetalle(c, loteId) {
           ${window._loteFechaEmision ? `<div style="text-align:right;flex-shrink:0"><div style="font-size:11px;color:#4338ca;text-transform:uppercase;letter-spacing:.4px;font-weight:600">Fecha sugerida</div><div style="font-weight:700;color:#1e1b4b;font-size:15px">${window._loteFechaEmision.split('-').reverse().join('/')}</div></div>` : ''}
         </div>
       </div>
+      ${window._loteSuspAvisoHtml || ''}
       <div style="background:var(--surface);border:1px solid var(--border);border-radius:10px;overflow:hidden;margin-bottom:16px">
         <div style="padding:14px 16px;border-bottom:1px solid var(--border)">
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
