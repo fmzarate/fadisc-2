@@ -13019,6 +13019,8 @@ function anCobCalcular(anio) {
     if (c.estado !== 'Emitido') return;
     if (osId && String(c.cliente_id) !== osId) return;
     const esNC = TNC.includes(c.tipo_comprobante);
+    // NC de una factura que no está en este sistema (ej. emitida en otro): no resta ni suma
+    if (esNC && !compPorId[c.factura_ref_id]) return;
     let mes = c.periodo_mes, an = parseInt(c.periodo_anio);
     if (esNC && (!mes || !an) && compPorId[c.factura_ref_id]) { mes = compPorId[c.factura_ref_id].periodo_mes; an = parseInt(compPorId[c.factura_ref_id].periodo_anio); }
     const idx = MESES_NAMES.findIndex(n => n.toLowerCase() === String(mes || '').toLowerCase());
