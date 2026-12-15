@@ -2990,7 +2990,7 @@ async function abrirModalCobro(compId, prefill = {}) {
       </div>
 
       <!-- Panel de diferencia (oculto inicialmente) -->
-      <div id="cobro-diff-panel" data-totalfact="${totalFact}" style="display:none;background:#fffbeb;border:1px solid #fcd34d;border-radius:8px;padding:12px;font-size:13px">
+      <div id="cobro-diff-panel" data-totalfact="${totalFact}" data-previo="${hayPagoParcial ? montoPagadoPrevio : 0}" style="display:none;background:#fffbeb;border:1px solid #fcd34d;border-radius:8px;padding:12px;font-size:13px">
         <div style="font-weight:600;color:#92400e;margin-bottom:10px">
           ⚠️ Diferencia de <span id="cobro-diff-monto" style="font-family:'DM Mono',monospace"></span> — ¿Cómo se clasifica?
         </div>
@@ -3059,9 +3059,12 @@ async function abrirModalCobro(compId, prefill = {}) {
   setTimeout(() => onCobroImporteChange(totalFact), 0);
 }
 
+// Monto ya abonado en pagos parciales previos (0 si no hay)
+function cobroPrevio() { return parseFloat(document.getElementById('cobro-diff-panel')?.dataset?.previo || '0') || 0; }
+
 function onCobroImporteChange(totalFact) {
   const imp = parseFloat(document.getElementById('cobro-importe')?.value) || 0;
-  const diff = Math.round((totalFact - imp) * 100) / 100;
+  const diff = Math.round((totalFact - cobroPrevio() - imp) * 100) / 100;
   const diffPanel = document.getElementById('cobro-diff-panel');
   const excedentePanel = document.getElementById('cobro-excedente-panel');
   const montosPanel = document.getElementById('cobro-montos-panel');
@@ -3074,7 +3077,7 @@ function onCobroImporteChange(totalFact) {
       excedentePanel.style.display = 'block';
       const excedente = Math.abs(diff);
       const fmtARS = v => v.toLocaleString('es-AR',{style:'currency',currency:'ARS',minimumFractionDigits:2});
-      document.getElementById('cobro-exc-factura').textContent = fmtARS(totalFact);
+      document.getElementById('cobro-exc-factura').textContent = fmtARS(totalFact - cobroPrevio());
       document.getElementById('cobro-exc-monto').textContent = fmtARS(excedente);
     }
     if (montosPanel) montosPanel.style.display = 'none';
@@ -3113,7 +3116,7 @@ function onCobroTipoDiffChange() {
   const diffPanel = document.getElementById('cobro-diff-panel');
   const totalFact = parseFloat(diffPanel?.dataset?.totalfact || '0');
   const imp = parseFloat(document.getElementById('cobro-importe')?.value) || 0;
-  const diff = Math.round((totalFact - imp) * 100) / 100;
+  const diff = Math.round((totalFact - cobroPrevio() - imp) * 100) / 100;
 
   if (tipo === 'retencion') {
     retGroup.style.display = 'block'; debGroup.style.display = 'none';
@@ -3148,11 +3151,13 @@ function onCobroTipoDiffChange() {
 function onCobroMontoChange(totalFact) {
   const ret = parseFloat(document.getElementById('cobro-retencion')?.value) || 0;
   const deb = parseFloat(document.getElementById('cobro-debito')?.value) || 0;
-  const neto = Math.round((totalFact - ret - deb) * 100) / 100;
+  const previo = cobroPrevio();
+  const neto = (Math.round((totalFact - previo - ret - deb) * 100) / 100) || 0;
   const netoDisplay = document.getElementById('cobro-neto-display');
   netoDisplay.style.display = 'block';
   const fmt = v => v.toLocaleString('es-AR',{minimumFractionDigits:2});
-  document.getElementById('cobro-nd-total').textContent = fmt(totalFact);
+  document.getElementById('cobro-nd-total').textContent = fmt(totalFact - previo);
+  const ndLbl = document.getElementById('cobro-nd-total').previousElementSibling; if (ndLbl) ndLbl.textContent = previo > 0 ? 'Saldo a cobrar:' : 'Total facturado:';
   const retRow = document.getElementById('cobro-nd-ret-row');
   const debRow = document.getElementById('cobro-nd-deb-row');
   retRow.style.display = ret > 0 ? 'flex' : 'none';
@@ -3168,16 +3173,19 @@ async function confirmarCobro(compId) {
   const fecha = document.getElementById('cobro-fecha')?.value;
   const importe = parseFloat(document.getElementById('cobro-importe')?.value);
   if (!fecha) { toast('La fecha de transferencia es obligatoria', false); return; }
-  if (!importe || importe <= 0) { toast('El importe recibido debe ser mayor a cero', false); return; }
+  // Lo ya abonado en pagos parciales anteriores (la diferencia se calcula contra el saldo, no contra el total)
+  const previo = (parseFloat(comp.monto_pagado || 0) > 0 && !comp.estado_cobro) ? parseFloat(comp.monto_pagado) : 0;
+  if (isNaN(importe) || importe < 0 || (importe === 0 && !(previo > 0))) { toast('El importe recibido debe ser mayor a cero', false); return; }
 
   const totalFact = parseFloat(comp.total || 0);
   const ret = parseFloat(document.getElementById('cobro-retencion')?.value) || 0;
   const deb = parseFloat(document.getElementById('cobro-debito')?.value) || 0;
-  const neto = Math.round((totalFact - ret - deb) * 100) / 100;
+  const neto = (Math.round((totalFact - previo - ret - deb) * 100) / 100) || 0;
 
-  // Validar que si hay diferencia entre importe y total, esté clasificada
-  const diff = Math.round((totalFact - importe) * 100) / 100;
+  // Validar que si hay diferencia entre importe y saldo, esté clasificada
+  const diff = Math.round((totalFact - previo - importe) * 100) / 100;
   const tipoDiff = document.querySelector('input[name="cobro-tipo-diff"]:checked')?.value;
+  if (importe === 0 && tipoDiff === 'parcial') { toast('Para un pago parcial el importe recibido debe ser mayor a cero', false); return; }
   if (diff > 0.009) {
     if (!tipoDiff) {
       toast('Hay una diferencia de ' + diff.toLocaleString('es-AR',{style:'currency',currency:'ARS',minimumFractionDigits:2}) + '. Seleccioná cómo clasificarla antes de confirmar.', false);
@@ -3247,8 +3255,8 @@ async function confirmarCobro(compId) {
       : `(ID ${compId})`;
     const periodo = `${comp.periodo_mes||''} ${comp.periodo_anio||''}`.trim();
     const descParcial = esPagoParcial
-      ? ` (Pago Parcial — saldo pendiente: ${(totalFact - netoReal).toLocaleString('es-AR',{style:'currency',currency:'ARS',minimumFractionDigits:2})})`
-      : '';
+      ? ` (Pago Parcial — saldo pendiente: ${(totalFact - previo - netoReal).toLocaleString('es-AR',{style:'currency',currency:'ARS',minimumFractionDigits:2})})`
+      : (previo > 0 ? ` (Cierre — ya abonado en pagos parciales: ${previo.toLocaleString('es-AR',{style:'currency',currency:'ARS',minimumFractionDigits:2})})` : '');
     const itemsRec = [{
       descripcion: `${comp.tipo_comprobante || 'Factura'} N° ${nroComp}${periodo ? ' - Período: ' + periodo : ''}${descParcial}`,
       importe: netoReal
