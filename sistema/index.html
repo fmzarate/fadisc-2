@@ -12123,7 +12123,7 @@ async function renderAnalisis(c) {
 
   c.innerHTML = `
     <style>
-      .an-viz{color-scheme:light;--an-ing:#257de0;--an-egr:#f47230;--an-net:#5b6170;--an-grid:rgba(0,0,0,.09);--an-surface:#fff;--an-tip-bg:#1b1d24;--an-tip-fg:#fff}
+      .an-viz{color-scheme:light;--an-cob:#00b894;--an-ing:#257de0;--an-egr:#f47230;--an-net:#5b6170;--an-grid:rgba(0,0,0,.09);--an-surface:#fff;--an-tip-bg:#1b1d24;--an-tip-fg:#fff}
       .an-filters{display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end;background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:12px 16px;margin-bottom:14px}
       .an-filters .form-group{margin:0;min-width:170px;flex:1 1 170px}
       .an-tabs{display:flex;gap:4px;flex-wrap:wrap;border-bottom:1px solid var(--border);margin-bottom:18px}
@@ -12187,6 +12187,7 @@ async function renderAnalisis(c) {
 
     <div class="an-tabs" role="tablist">
       <button class="an-tab" id="an-tabbtn-resumen" role="tab" onclick="anTab('resumen')">Resumen</button>
+      <button class="an-tab" id="an-tabbtn-cobranzas" role="tab" onclick="anTab('cobranzas')">Facturación y cobranzas</button>
       <button class="an-tab" id="an-tabbtn-movimientos" role="tab" onclick="anTab('movimientos')">Ingresos y egresos</button>
       <button class="an-tab" id="an-tabbtn-suspendidos" role="tab" onclick="anTab('suspendidos')">Suspendidos</button>
       <button class="an-tab" id="an-tabbtn-listado" role="tab" onclick="anTab('listado')">Listado</button>
@@ -12199,6 +12200,26 @@ async function renderAnalisis(c) {
         <div class="an-panel"><h3>Activos por Obra Social</h3><div class="sub">Concurrentes con estado Activo</div><div id="an-res-os"></div></div>
         <div class="an-panel"><h3>Activos por Prestación</h3><div class="sub">Concurrentes con estado Activo</div><div id="an-res-prest"></div></div>
         <div class="an-panel"><h3>Activos por Sede</h3><div class="sub">Concurrentes con estado Activo</div><div id="an-res-sede"></div></div>
+      </div>
+    </div>
+
+    <!-- FACTURACIÓN Y COBRANZAS -->
+    <div id="an-tab-cobranzas" hidden>
+      <div class="an-kpis" id="an-cob-kpis"></div>
+      <div class="an-panel">
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;margin-bottom:12px">
+          <div><h3>Resumen de facturación y cobranzas</h3><div class="sub" style="margin-bottom:0" id="an-cob-sub"></div></div>
+          <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+            <div class="an-pills" id="an-cob-years"></div>
+            <button class="btn btn-ghost" onclick="exportarCobranzasExcel()" style="border-color:#166534;color:#166534">Exportar Excel</button>
+          </div>
+        </div>
+        <div id="an-cob-table" style="overflow-x:auto"></div>
+        <div style="font-size:11.5px;color:var(--text3);margin-top:10px">Se calcula con los comprobantes emitidos y los cobros registrados en el sistema, y se actualiza solo. Las notas de crédito se restan del período de su factura. Se ajusta con el filtro de Obra Social de arriba.</div>
+      </div>
+      <div class="an-panel">
+        <h3>Tendencia mensual</h3><div class="sub">Facturado vs cobrado por período</div>
+        <div class="an-chartwrap" id="an-cob-wrap"><div id="an-cob-chart"></div><div class="an-tip" id="an-cob-tip"></div></div>
       </div>
     </div>
 
@@ -12352,6 +12373,7 @@ function filtrarAnalisis() {
     return true;
   });
   renderAnalisisResumen();
+  if (window._anCob) renderAnalisisCobranzas();
   renderAnalisisHistorico();
   renderAnalisisSuspendidos();
 
@@ -12385,11 +12407,12 @@ function filtrarAnalisis() {
 // ── NAVEGACIÓN POR SECCIONES ─────────────────────────────────
 function anTab(t) {
   window._anTab = t;
-  ['resumen','movimientos','suspendidos','listado'].forEach(n => {
+  ['resumen','cobranzas','movimientos','suspendidos','listado'].forEach(n => {
     const p = document.getElementById('an-tab-' + n), b = document.getElementById('an-tabbtn-' + n);
     if (p) p.hidden = (n !== t);
     if (b) { b.classList.toggle('on', n === t); b.setAttribute('aria-selected', n === t ? 'true' : 'false'); }
   });
+  if (t === 'cobranzas') anCargarCobranzas();
 }
 function anSetRango(r) {
   window._anRango = r;
@@ -12431,6 +12454,170 @@ function renderAnalisisResumen() {
   anBarrasH('an-res-os', cuenta(r => r._cliente?.alias || r._cliente?.nombre));
   anBarrasH('an-res-prest', cuenta(r => r._prestacion?.nombre));
   anBarrasH('an-res-sede', cuenta(r => r.sede));
+}
+
+// ── FACTURACIÓN Y COBRANZAS (solo lectura de comprobantes y cobros) ──
+const AN_MESES_CORTO = ['Ene','Feb','Mar','Abr','May','Jun','Jul','Ago','Sep','Oct','Nov','Dic'];
+function anArs(n) { return (n || 0).toLocaleString('es-AR', { style: 'currency', currency: 'ARS', minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+function anCorto(n) { const a = Math.abs(n); return (n < 0 ? '-' : '') + '$' + (a >= 1e6 ? (a / 1e6).toFixed(1).replace('.', ',') + 'M' : a >= 1e3 ? Math.round(a / 1e3) + 'K' : Math.round(a)); }
+async function anFetchTodo(table, select) {
+  const h = await getHeaders(), out = [], size = 1000;
+  for (let from = 0; ; from += size) {
+    const url = `${SB_URL}/rest/v1/${table}?select=${encodeURIComponent(select)}&empresa_id=eq.${empresaActual.id}&order=id.asc`;
+    const res = await fetch(url, { headers: { ...h, 'Range-Unit': 'items', Range: `${from}-${from + size - 1}` } });
+    if (!res.ok) throw new Error(await res.text());
+    const rows = await res.json();
+    out.push(...rows);
+    if (rows.length < size) break;
+  }
+  return out;
+}
+async function anCargarCobranzas(force) {
+  const ahora = Date.now();
+  if (!force && window._anCob && !window._anCob.err && ahora - window._anCob.t < 30000) { renderAnalisisCobranzas(); return; }
+  const t = document.getElementById('an-cob-table');
+  if (t && !window._anCob) t.innerHTML = '<div style="padding:30px;text-align:center;color:var(--text3)">Calculando…</div>';
+  try {
+    const [comps, cobros] = await Promise.all([
+      anFetchTodo('comprobantes', 'id,tipo_comprobante,estado,total,periodo_mes,periodo_anio,cliente_id,estado_cobro,monto_pagado,cobro_id,factura_ref_id'),
+      anFetchTodo('cobros', 'id,comprobante_id,retenciones,debito,importe_transferido,fecha')
+    ]);
+    window._anCob = { comps, cobros, t: ahora, err: null };
+  } catch (e) { window._anCob = { comps: [], cobros: [], t: 0, err: e.message }; }
+  renderAnalisisCobranzas();
+}
+function anCobCalcular(anio) {
+  const d = window._anCob || { comps: [], cobros: [] };
+  const osId = document.getElementById('an-cliente')?.value || '';
+  const TNC = ['Nota de Crédito C', 'NCE C'];
+  const f = x => parseFloat(x) || 0;
+  const cobroPorId = Object.fromEntries(d.cobros.map(c => [c.id, c]));
+  const compPorId = Object.fromEntries(d.comps.map(c => [c.id, c]));
+  const sumaPorCobro = {};
+  d.comps.forEach(c => { if (c.cobro_id && c.estado === 'Emitido' && !TNC.includes(c.tipo_comprobante)) sumaPorCobro[c.cobro_id] = (sumaPorCobro[c.cobro_id] || 0) + f(c.total); });
+  const parcialesPorComp = {};
+  d.cobros.forEach(c => { if (c.comprobante_id) (parcialesPorComp[c.comprobante_id] = parcialesPorComp[c.comprobante_id] || []).push(c); });
+  const meses = Array.from({ length: 12 }, () => ({ fact: 0, bruto: 0, ret: 0, deb: 0, hay: false }));
+  d.comps.forEach(c => {
+    if (c.estado !== 'Emitido') return;
+    if (osId && String(c.cliente_id) !== osId) return;
+    const esNC = TNC.includes(c.tipo_comprobante);
+    let mes = c.periodo_mes, an = parseInt(c.periodo_anio);
+    if (esNC && (!mes || !an) && compPorId[c.factura_ref_id]) { mes = compPorId[c.factura_ref_id].periodo_mes; an = parseInt(compPorId[c.factura_ref_id].periodo_anio); }
+    const idx = MESES_NAMES.findIndex(n => n.toLowerCase() === String(mes || '').toLowerCase());
+    if (idx < 0 || an !== anio) return;
+    const m = meses[idx]; m.hay = true;
+    const total = f(c.total);
+    if (esNC) { m.fact -= total; return; }
+    m.fact += total;
+    if (c.estado_cobro) {
+      m.bruto += total;
+      const cb = cobroPorId[c.cobro_id];
+      if (cb) { const suma = sumaPorCobro[cb.id] || total; const share = suma > 0 ? total / suma : 1; m.ret += f(cb.retenciones) * share; m.deb += f(cb.debito) * share; }
+    } else if (f(c.monto_pagado) > 0) {
+      let r = 0, dd = 0;
+      (parcialesPorComp[c.id] || []).forEach(cb => { r += f(cb.retenciones); dd += f(cb.debito); });
+      m.bruto += f(c.monto_pagado) + r + dd; m.ret += r; m.deb += dd;
+    }
+  });
+  meses.forEach(m => { m.neto = m.bruto - m.ret - m.deb; m.dif = m.fact - m.bruto; if (Math.abs(m.dif) < 0.5) m.dif = 0; m.pct = m.fact > 0 ? Math.min(100, m.bruto / m.fact * 100) : null; });
+  return meses;
+}
+function anPctTxt(p) { return p == null ? '—' : (Math.round(p * 100) / 100).toLocaleString('es-AR', { maximumFractionDigits: 2 }) + '%'; }
+function anPctColor(p) { return p >= 99.5 ? ['#dcfce7', '#166534'] : p >= 70 ? ['#fef3c7', '#92400e'] : ['#fee2e2', '#991b1b']; }
+function anSetAnioCob(y) { window._anCobAnio = y; renderAnalisisCobranzas(); }
+function renderAnalisisCobranzas() {
+  const tEl = document.getElementById('an-cob-table'); if (!tEl) return;
+  const d = window._anCob;
+  if (!d) return;
+  if (d.err) { tEl.innerHTML = `<div style="padding:24px;color:var(--amber)">⚠ No se pudieron leer los datos: ${escHtmlS(d.err)}</div>`; return; }
+  // años disponibles (+ año actual)
+  const hoyA = new Date().getFullYear();
+  const anios = new Set([hoyA]);
+  d.comps.forEach(c => { const a = parseInt(c.periodo_anio); if (a > 2000 && a < 2100) anios.add(a); });
+  const lista = [...anios].sort((a, b) => a - b);
+  if (!window._anCobAnio || !anios.has(window._anCobAnio)) window._anCobAnio = hoyA;
+  const anio = window._anCobAnio;
+  document.getElementById('an-cob-years').innerHTML = lista.map(y => `<button class="an-pill ${y === anio ? 'on' : ''}" onclick="anSetAnioCob(${y})">${y}</button>`).join('');
+  document.getElementById('an-cob-sub').textContent = 'Período facturado · enero a diciembre ' + anio;
+
+  const m = anCobCalcular(anio);
+  const tot = m.reduce((a, x) => ({ fact: a.fact + x.fact, bruto: a.bruto + x.bruto, ret: a.ret + x.ret, deb: a.deb + x.deb }), { fact: 0, bruto: 0, ret: 0, deb: 0 });
+  tot.neto = tot.bruto - tot.ret - tot.deb; tot.dif = tot.fact - tot.bruto; if (Math.abs(tot.dif) < 0.5) tot.dif = 0;
+  tot.pct = tot.fact > 0 ? Math.min(100, tot.bruto / tot.fact * 100) : null;
+  const conDeb = tot.deb > 0.009;
+
+  // KPIs
+  const kp = (l, v, dd) => `<div class="an-kpi"><div class="l">${l}</div><div class="v" style="font-size:21px">${v}</div>${dd ? `<div class="d">${dd}</div>` : ''}</div>`;
+  document.getElementById('an-cob-kpis').innerHTML =
+    kp('Facturado ' + anio, anCorto(tot.fact), anArs(tot.fact)) + kp('Cobrado (bruto)', anCorto(tot.bruto), anArs(tot.bruto)) +
+    kp('% cobrado', anPctTxt(tot.pct), 'del importe facturado') + kp('Retenciones', anCorto(tot.ret), conDeb ? 'Débitos: ' + anArs(tot.deb) : anArs(tot.ret)) +
+    kp('Diferencia por cobrar', anCorto(tot.dif), anArs(tot.dif));
+
+  // tabla
+  const celda = (v, extra) => `<td style="text-align:right;font-variant-numeric:tabular-nums;${extra || ''}">${v}</td>`;
+  const dinero = (v, hay) => hay && Math.abs(v) >= 0.005 ? anArs(v) : '<span style="color:var(--text3)">—</span>';
+  const filas = m.map((x, i) => {
+    const hay = x.hay;
+    const pct = x.pct == null ? '<span style="color:var(--text3)">—</span>' : `<span style="display:inline-block;padding:2px 10px;border-radius:12px;font-size:12px;font-weight:700;background:${anPctColor(x.pct)[0]};color:${anPctColor(x.pct)[1]}">${anPctTxt(x.pct)}</span>`;
+    return `<tr style="${hay ? '' : 'opacity:.55'}"><td style="font-weight:500">${MESES_NAMES[i]}</td>${celda(dinero(x.fact, hay))}<td style="text-align:center">${pct}</td>${celda(dinero(x.bruto, hay), 'color:#257de0')}${celda(dinero(-x.ret, hay), 'color:#dc2626')}${conDeb ? celda(dinero(-x.deb, hay), 'color:#dc2626') : ''}${celda(dinero(x.neto, hay), 'color:#0f766e;font-weight:600')}${celda(dinero(x.dif, hay), 'font-weight:600')}</tr>`;
+  }).join('');
+  tEl.innerHTML = `<table class="table"><thead><tr><th>Período facturado</th><th style="text-align:right">Importe facturado</th><th style="text-align:center">% cobrado</th><th style="text-align:right">Bruto cobrado</th><th style="text-align:right">Retenciones</th>${conDeb ? '<th style="text-align:right">Débitos</th>' : ''}<th style="text-align:right">Neto cobrado</th><th style="text-align:right">Diferencia x cobrar</th></tr></thead><tbody>${filas}
+    <tr style="font-weight:700;background:var(--bg)"><td>TOTAL ${anio}</td>${celda(anArs(tot.fact))}<td></td>${celda(anArs(tot.bruto), 'color:#257de0')}${celda(anArs(-tot.ret), 'color:#dc2626')}${conDeb ? celda(anArs(-tot.deb), 'color:#dc2626') : ''}${celda(anArs(tot.neto), 'color:#0f766e')}${celda(anArs(tot.dif))}</tr></tbody></table>`;
+
+  // gráfico
+  const ch = document.getElementById('an-cob-chart'), wrap = document.getElementById('an-cob-wrap'), tip = document.getElementById('an-cob-tip');
+  if (!tot.fact && !tot.bruto) { ch.innerHTML = '<div style="text-align:center;color:var(--text3);padding:40px 0">Todavía no hay facturación en ' + anio + '.</div>'; return; }
+  const maxV = Math.max(1, ...m.map(x => Math.max(x.fact, x.bruto)));
+  const magn = Math.pow(10, Math.floor(Math.log10(maxV))); const stepV = Math.ceil(maxV / 4 / (magn / 2)) * (magn / 2); const hi = stepV * 4;
+  const W = 960, H = 320, P = { l: 56, r: 12, t: 22, b: 58 };
+  const iw = W - P.l - P.r, ih = H - P.t - P.b, gw = iw / 12, bw = Math.min(22, gw * 0.3);
+  const Y = v => P.t + ih * (1 - v / hi), baseY = Y(0);
+  const bar = (x, v, cls) => { if (v <= 0) return ''; const y = Y(v), h = baseY - y, r = Math.min(4, h / 2, bw / 2); return `<path d="M${x},${baseY} L${x},${y + r} Q${x},${y} ${x + r},${y} L${x + bw - r},${y} Q${x + bw},${y} ${x + bw},${y + r} L${x + bw},${baseY} Z" style="fill:var(--an-${cls})"/>`; };
+  let g = '';
+  for (let k = 0; k <= 4; k++) { const v = stepV * k; g += `<line x1="${P.l}" x2="${W - P.r}" y1="${Y(v)}" y2="${Y(v)}" style="stroke:var(--an-grid)"/><text x="${P.l - 8}" y="${Y(v) + 4}" text-anchor="end" font-size="10.5" fill="currentColor" opacity=".55">${anCorto(v)}</text>`; }
+  m.forEach((x, i) => {
+    const cx = P.l + gw * i + gw / 2, xf = cx - bw - 1, xc = cx + 1;
+    g += bar(xf, x.fact, 'ing') + bar(xc, x.bruto, 'cob');
+    if (x.fact > 0) g += `<text x="${xf + bw / 2}" y="${Y(x.fact) - 6}" text-anchor="middle" font-size="9.5" fill="currentColor" opacity=".7">${anCorto(x.fact)}</text>`;
+    g += `<text x="${cx}" y="${H - P.b + 16}" text-anchor="middle" font-size="10.5" fill="currentColor" opacity=".7" style="text-transform:uppercase">${AN_MESES_CORTO[i]} '${String(anio).slice(2)}</text>`;
+    if (x.pct != null) { const [bg, fg] = anPctColor(x.pct), tx = anPctTxt(x.pct), cw = tx.length * 6.4 + 14; g += `<rect x="${cx - cw / 2}" y="${H - P.b + 24}" width="${cw}" height="16" rx="8" fill="${bg}"/><text x="${cx}" y="${H - P.b + 36}" text-anchor="middle" font-size="10" font-weight="700" fill="${fg}">${tx}</text>`; }
+    g += `<rect class="an-hit" tabindex="0" role="img" aria-label="${MESES_NAMES[i]}: facturado ${anCorto(x.fact)}, cobrado ${anCorto(x.bruto)}" data-i="${i}" x="${P.l + gw * i}" y="${P.t}" width="${gw}" height="${ih + 44}"/>`;
+  });
+  const legend = `<div class="an-legend"><span><i style="width:11px;height:11px;border-radius:3px;background:var(--an-ing)"></i>Facturado</span><span><i style="width:11px;height:11px;border-radius:3px;background:var(--an-cob)"></i>Cobrado (bruto)</span></div>`;
+  ch.innerHTML = legend + `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Facturado vs cobrado por mes ${anio}" style="width:100%;min-width:640px;height:auto;display:block;color:var(--text)">${g}</svg>`;
+  const fila = (cls, lbl, val) => { const r = document.createElement('div'); r.className = 'r'; const a = document.createElement('span'); if (cls) { const k = document.createElement('span'); k.className = 'k'; k.style.background = `var(--an-${cls})`; a.appendChild(k); } a.appendChild(document.createTextNode(lbl)); const b = document.createElement('b'); b.textContent = val; r.appendChild(a); r.appendChild(b); return r; };
+  const mostrar = rect => {
+    const i = parseInt(rect.dataset.i), x = m[i];
+    tip.textContent = '';
+    const t = document.createElement('div'); t.style.cssText = 'font-weight:700;margin-bottom:4px'; t.textContent = MESES_NAMES[i] + ' ' + anio; tip.appendChild(t);
+    tip.appendChild(fila('ing', 'Facturado', anArs(x.fact))); tip.appendChild(fila('cob', 'Cobrado (bruto)', anArs(x.bruto)));
+    tip.appendChild(fila('', 'Retenciones', anArs(x.ret))); tip.appendChild(fila('', 'Neto cobrado', anArs(x.neto))); tip.appendChild(fila('', 'Por cobrar', anArs(x.dif))); tip.appendChild(fila('', '% cobrado', anPctTxt(x.pct)));
+    tip.style.display = 'block';
+    const wr = wrap.getBoundingClientRect(), rr = rect.getBoundingClientRect(), tw = tip.offsetWidth;
+    let xx = rr.left - wr.left + wrap.scrollLeft + rr.width / 2 + 12;
+    if (xx + tw > wrap.scrollLeft + wrap.clientWidth) xx = rr.left - wr.left + wrap.scrollLeft + rr.width / 2 - tw - 12;
+    tip.style.left = Math.max(0, xx) + 'px'; tip.style.top = '40px';
+  };
+  ch.querySelectorAll('.an-hit').forEach(r => {
+    r.addEventListener('pointermove', () => mostrar(r)); r.addEventListener('focus', () => mostrar(r));
+    r.addEventListener('pointerleave', () => { tip.style.display = 'none'; }); r.addEventListener('blur', () => { tip.style.display = 'none'; });
+  });
+}
+function exportarCobranzasExcel() {
+  if (!window._anCob || window._anCob.err) { toast('No hay datos para exportar', false); return; }
+  const anio = window._anCobAnio || new Date().getFullYear();
+  const m = anCobCalcular(anio);
+  const n2 = v => (Math.round(v * 100) / 100).toFixed(2).replace('.', ',');
+  const headers = ['Período facturado', 'Importe facturado', '% cobrado', 'Bruto cobrado', 'Retenciones', 'Débitos', 'Neto cobrado', 'Diferencia x cobrar'];
+  const rows = m.map((x, i) => [MESES_NAMES[i] + ' ' + anio, n2(x.fact), x.pct == null ? '' : anPctTxt(x.pct), n2(x.bruto), n2(x.ret), n2(x.deb), n2(x.neto), n2(x.dif)]);
+  const t = m.reduce((a, x) => ({ fact: a.fact + x.fact, bruto: a.bruto + x.bruto, ret: a.ret + x.ret, deb: a.deb + x.deb, neto: a.neto + x.neto, dif: a.dif + x.dif }), { fact: 0, bruto: 0, ret: 0, deb: 0, neto: 0, dif: 0 });
+  rows.push(['TOTAL ' + anio, n2(t.fact), t.fact > 0 ? anPctTxt(Math.min(100, t.bruto / t.fact * 100)) : '', n2(t.bruto), n2(t.ret), n2(t.deb), n2(t.neto), n2(t.dif)]);
+  const csv = '﻿' + [headers, ...rows].map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(';')).join('\n');
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob), a = document.createElement('a');
+  a.href = url; a.download = `FADISC_Facturacion_Cobranzas_${anio}.csv`; a.click(); URL.revokeObjectURL(url);
+  toast('Exportado correctamente');
 }
 
 // ── HISTÓRICO DE INGRESOS Y EGRESOS ──────────────────────────
