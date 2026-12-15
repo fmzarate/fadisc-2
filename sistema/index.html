@@ -769,6 +769,72 @@ function suspPintarAlerta() {
   c.insertBefore(div, c.firstChild);
 }
 function suspRefrescarAlerta() { suspCargarPendientes().then(suspPintarAlerta); }
+
+// ----- Cobros parciales sin completar (aviso a los 30 días; solo informativo) -----
+const PARC_DIAS_ALERTA = 30;
+window._parcTodos = [];
+async function parcCargar(force) {
+  const t = Date.now();
+  if (!force && window._parcCacheT && t - window._parcCacheT < 60000) return;
+  try {
+    const comps = await sbFetch('comprobantes', { select: 'id,tipo_comprobante,total,monto_pagado,periodo_mes,periodo_anio,cliente_id,cbte_nro,punto_venta,fecha_cobro', filter: { estado: 'eq.Emitido', estado_cobro: 'eq.false', monto_pagado: 'gt.0' } });
+    const parc = comps.filter(c => !/Cr[eé]dito/i.test(c.tipo_comprobante || '') && (parseFloat(c.total) - parseFloat(c.monto_pagado)) > 0.009);
+    if (!parc.length) { window._parcTodos = []; window._parcCacheT = t; return; }
+    const cobros = await sbFetch('cobros', { select: 'comprobante_id,fecha', filter: { comprobante_id: 'in.(' + parc.map(c => c.id).join(',') + ')' } });
+    const clientes = await sbFetch('clientes', { select: 'id,nombre,alias' });
+    const cli = Object.fromEntries(clientes.map(c => [c.id, c.alias || c.nombre]));
+    const primera = {};
+    cobros.forEach(b => { if (b.fecha && (!primera[b.comprobante_id] || b.fecha < primera[b.comprobante_id])) primera[b.comprobante_id] = b.fecha; });
+    const hoy = new Date(); hoy.setHours(0, 0, 0, 0);
+    window._parcTodos = parc.map(c => {
+      const f = primera[c.id] || c.fecha_cobro || null;
+      const dias = f ? Math.max(0, Math.round((hoy - new Date(f + 'T00:00:00')) / 86400000)) : null;
+      return { id: c.id, os: cli[c.cliente_id] || '—', clienteId: c.cliente_id, nro: String(c.punto_venta || 1).padStart(5, '0') + '-' + String(c.cbte_nro || '').padStart(8, '0'),
+        periodo: ((c.periodo_mes || '') + ' ' + (c.periodo_anio || '')).trim(), total: parseFloat(c.total), pagado: parseFloat(c.monto_pagado),
+        saldo: Math.round((parseFloat(c.total) - parseFloat(c.monto_pagado)) * 100) / 100, desde: f, dias };
+    }).sort((a, b) => (b.dias || 0) - (a.dias || 0));
+    window._parcCacheT = t;
+  } catch (e) { window._parcTodos = []; console.warn('parciales:', e.message); }
+}
+function parcMoney(n) { return (n || 0).toLocaleString('es-AR', { style: 'currency', currency: 'ARS', minimumFractionDigits: 2 }); }
+function parcPintarAlerta() {
+  const c = document.getElementById('content'); if (!c) return;
+  const prev = document.getElementById('parc-alerta'); if (prev) prev.remove();
+  const l = (window._parcTodos || []).filter(x => x.dias != null && x.dias >= PARC_DIAS_ALERTA); if (!l.length) return;
+  const div = document.createElement('div');
+  div.id = 'parc-alerta';
+  div.style.cssText = 'background:#fffbeb;border:1.5px solid #fbbf24;border-radius:12px;padding:14px 16px;margin-bottom:16px';
+  const vis = l.slice(0, 5);
+  div.innerHTML = `<div style="font-weight:700;color:#92400e;font-size:14px;margin-bottom:6px">⚠ ${l.length === 1 ? '1 factura con pago parcial sin completar' : l.length + ' facturas con pagos parciales sin completar'}</div>
+    <div style="font-size:12px;color:#92400e;margin-bottom:8px">Pasaron ${PARC_DIAS_ALERTA} días o más desde el primer pago y todavía queda saldo pendiente. El aviso sigue hasta que se cobre o se cierre el saldo.</div>
+    ${vis.map(x => `<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;background:#fff;border:1px solid #fde68a;border-radius:8px;padding:8px 12px;margin-top:6px">
+      <div style="font-size:13px"><b>${escHtmlS(x.os)}</b> · N° ${escHtmlS(x.nro)}<div style="font-size:12px;color:#78350f">${escHtmlS(x.periodo)} · Total ${parcMoney(x.total)} · Abonado ${parcMoney(x.pagado)} · <b>Saldo ${parcMoney(x.saldo)}</b> · hace ${x.dias} días</div></div>
+      <button class="btn btn-primary btn-sm" onclick="parcCobrarSaldo(${x.id})">Cobrar saldo</button></div>`).join('')}
+    ${l.length > vis.length ? `<div style="font-size:12px;color:#92400e;margin-top:8px">y ${l.length - vis.length} más — <a href="#" onclick="parcVerTodos();return false" style="color:#92400e;font-weight:600">ver la lista completa en Análisis</a></div>` : `<div style="font-size:12px;margin-top:8px"><a href="#" onclick="parcVerTodos();return false" style="color:#92400e;font-weight:600">Ver en Análisis</a></div>`}`;
+  c.insertBefore(div, c.firstChild);
+}
+function parcRefrescarAlerta() { parcCargar().then(parcPintarAlerta); }
+function parcVerTodos() { setSection('analisis'); let n = 0; const iv = setInterval(() => { if (document.getElementById('an-tabbtn-cobranzas') || ++n > 50) { clearInterval(iv); if (document.getElementById('an-tabbtn-cobranzas')) anTab('cobranzas'); } }, 100); }
+function parcCobrarSaldo(id) {
+  setSection('reportes'); let n = 0;
+  const iv = setInterval(() => {
+    if ((window._reportesData || []).some(r => r.id === id)) { clearInterval(iv); abrirModalCobro(id); }
+    else if (++n > 60) { clearInterval(iv); toast('No pude abrir el cobro automáticamente. Buscá la factura en Reportes y tocá "Cobrar".', false); }
+  }, 100);
+}
+async function anParcPintar() {
+  const el = document.getElementById('an-parc'); if (!el) return;
+  await parcCargar();
+  const os = document.getElementById('an-cliente')?.value || '';
+  const l = (window._parcTodos || []).filter(x => !os || String(x.clienteId) === os);
+  if (!l.length) { el.innerHTML = '<div style="color:var(--text3);font-size:13px;padding:8px 0">No hay facturas con pagos parciales pendientes.</div>'; return; }
+  const tot = l.reduce((a, x) => a + x.saldo, 0);
+  const fd = d => d ? d.split('-').reverse().join('/') : '—';
+  el.innerHTML = `<table class="table"><thead><tr><th>Obra Social / Paciente</th><th>Factura</th><th>Período</th><th style="text-align:right">Total</th><th style="text-align:right">Abonado</th><th style="text-align:right">Saldo</th><th>Primer pago</th><th style="text-align:center">Antigüedad</th></tr></thead><tbody>${l.map(x => {
+      const al = x.dias != null && x.dias >= PARC_DIAS_ALERTA;
+      return `<tr><td style="font-weight:500">${escHtmlS(x.os)}</td><td style="font-variant-numeric:tabular-nums">${escHtmlS(x.nro)}</td><td>${escHtmlS(x.periodo)}</td><td style="text-align:right">${parcMoney(x.total)}</td><td style="text-align:right">${parcMoney(x.pagado)}</td><td style="text-align:right;font-weight:600">${parcMoney(x.saldo)}</td><td>${fd(x.desde)}</td><td style="text-align:center"><span style="display:inline-block;padding:2px 10px;border-radius:12px;font-size:12px;font-weight:700;background:${al ? '#fef3c7' : '#f1f5f9'};color:${al ? '#92400e' : '#475569'}">${x.dias == null ? '—' : x.dias + ' días'}${al ? ' ⚠' : ''}</span></td></tr>`; }).join('')}
+    <tr style="font-weight:700;background:var(--bg)"><td colspan="5">TOTAL saldo pendiente (${l.length})</td><td style="text-align:right">${parcMoney(tot)}</td><td colspan="2"></td></tr></tbody></table>`;
+}
 function suspCerrarModal() { document.getElementById('susp-modal')?.remove(); }
 function suspResolver(sid) {
   const x = (window._suspPend || []).find(z => z.id === sid); if (!x) return;
@@ -1170,6 +1236,7 @@ async function render() {
     else if (currentSection === 'auditoria') await renderAuditoria(c);
     else await renderConfiguracion(c);
     suspRefrescarAlerta();
+    parcRefrescarAlerta();
   } catch(e) {
     c.innerHTML = `<div class="loading-state" style="color:var(--red)">Error al cargar datos: ${e.message}</div>`;
   }
@@ -3292,6 +3359,7 @@ async function confirmarCobro(compId) {
     }
 
     closeModal();
+    window._parcCacheT = 0;
     toast('Cobro registrado. Generando recibo...');
     if (window._cbModoModulo) {
       await _registrarMovimientoConciliado(cobroId, [compId]);
@@ -12230,6 +12298,10 @@ async function renderAnalisis(c) {
         <div style="font-size:11.5px;color:var(--text3);margin-top:10px">Se calcula con los comprobantes emitidos y los cobros registrados en el sistema, y se actualiza solo. Las notas de crédito se restan del período de su factura. Se ajusta con el filtro de Obra Social de arriba.</div>
       </div>
       <div class="an-panel">
+        <h3>Cobros parciales pendientes</h3><div class="sub">Facturas con pagos parciales que todavía no se completaron. Se marcan con aviso a partir de los 30 días del primer pago.</div>
+        <div id="an-parc" style="overflow-x:auto"></div>
+      </div>
+      <div class="an-panel">
         <h3>Tendencia mensual</h3><div class="sub">Facturado vs cobrado por período</div>
         <div class="an-chartwrap" id="an-cob-wrap"><div id="an-cob-chart"></div><div class="an-tip" id="an-cob-tip"></div></div>
       </div>
@@ -12539,6 +12611,7 @@ function anPctColor(p) { return p >= 99.5 ? ['#dcfce7', '#166534'] : p >= 70 ? [
 function anSetAnioCob(y) { window._anCobAnio = y; renderAnalisisCobranzas(); }
 function renderAnalisisCobranzas() {
   const tEl = document.getElementById('an-cob-table'); if (!tEl) return;
+  anParcPintar();
   const d = window._anCob;
   if (!d) return;
   if (d.err) { tEl.innerHTML = `<div style="padding:24px;color:var(--amber)">⚠ No se pudieron leer los datos: ${escHtmlS(d.err)}</div>`; return; }
