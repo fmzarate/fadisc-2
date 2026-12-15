@@ -2890,6 +2890,7 @@ function renderFilasReportes(comprobantes) {
           <svg width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
           PDF
         </button>
+        ${(!r.cae && !r.cbte_nro) ? `<button class="btn btn-ghost btn-sm" onclick="eliminarComprobantePrueba(${r.id})" title="Sin CAE: nunca llegó a ARCA. Se puede eliminar con la clave de operador" style="color:var(--red);border-color:var(--red)">Eliminar</button>` : ''}
       </div></td>
     </tr>`;
   }).join('');
@@ -2898,47 +2899,63 @@ function renderFilasReportes(comprobantes) {
 // ===== ELIMINAR COMPROBANTE DE PRUEBA =====
 async function eliminarComprobantePrueba(compId) {
   const comp = (window._reportesData || []).find(r => r.id === compId);
-  const esPrueba = comp?.es_prueba || (!comp?.cae && !comp?.cbte_nro && comp?.estado === 'Emitido');
-  if (!esPrueba) { toast('Solo se pueden eliminar comprobantes de prueba', false); return; }
+  if (!comp) { toast('Comprobante no encontrado', false); return; }
+  // Solo comprobantes que nunca llegaron a ARCA (sin CAE y sin número)
+  if (comp.cae || comp.cbte_nro) { toast('Este comprobante tiene CAE/número de ARCA y no se puede eliminar', false); return; }
 
-  document.getElementById('modal-title').textContent = 'Eliminar comprobante de prueba';
+  document.getElementById('modal-title').textContent = 'Eliminar comprobante sin CAE';
   document.getElementById('modal-body').innerHTML = `
     <div style="display:flex;flex-direction:column;gap:14px">
       <div style="background:#fee2e2;border:1px solid #fca5a5;border-radius:8px;padding:12px;font-size:13px;color:#991b1b">
-        ⚠️ Vas a eliminar un <strong>comprobante de prueba / homologación</strong>. Esta acción no puede deshacerse.
+        ⚠️ Este comprobante <strong>no tiene CAE: nunca se informó a ARCA</strong>. Al eliminarlo desaparece del sistema y no puede deshacerse. Requiere la <strong>clave del operador principal</strong>.
       </div>
       <div style="background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:12px;font-size:12.5px;line-height:1.8">
-        <div><b>Tipo:</b> ${comp.tipo_comprobante || '—'}</div>
+        <div><b>Tipo:</b> ${comp.tipo_comprobante || '—'} (ID ${comp.id})</div>
         <div><b>Cliente:</b> ${comp.clientes?.alias || comp.clientes?.nombre || '—'}</div>
         <div><b>Período:</b> ${comp.periodo_mes || ''} ${comp.periodo_anio || ''}</div>
         <div><b>Importe:</b> ${parseFloat(comp.total||0).toLocaleString('es-AR',{style:'currency',currency:'ARS',maximumFractionDigits:2})}</div>
       </div>
+      <div class="form-group">
+        <label>Clave de operador (4 dígitos)</label>
+        <input type="password" id="delcomp-clave" maxlength="4" placeholder="••••" style="text-align:center;letter-spacing:8px;font-size:18px">
+      </div>
       <div class="form-actions">
         <button class="btn btn-ghost" onclick="closeModal()">Cancelar</button>
-        <button class="btn btn-danger" onclick="confirmarEliminarPrueba(${compId})">
-          <svg width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>
-          Sí, eliminar
-        </button>
+        <button class="btn btn-danger" onclick="confirmarEliminarPrueba(${compId})">Sí, eliminar</button>
       </div>
     </div>`;
   document.getElementById('modal').classList.add('open');
 }
 
 async function confirmarEliminarPrueba(compId) {
+  const clave = document.getElementById('delcomp-clave')?.value;
+  if (!clave || clave.length !== 4) { toast('Ingresá los 4 dígitos de la clave', false); return; }
+  const rlKey = 'clave_operador';
+  const rl = rlCheck(rlKey);
+  if (rl.blocked) { toast(rl.msg, false); return; }
   try {
+    const config = await sbFetch('configuracion', { select: 'clave_operador' });
+    if (clave !== (config[0]?.clave_operador || '0000')) { rlFail(rlKey); toast('Clave incorrecta', false); return; }
+    rlReset(rlKey);
+
+    // Verificación contra la base (no solo la pantalla): debe seguir sin CAE ni número
+    const act = (await sbFetch('comprobantes', { select: 'id,cae,cbte_nro,estado_cobro,cobro_id,monto_pagado', filter: { id: `eq.${compId}` } }))[0];
+    if (!act) { toast('El comprobante ya no existe', false); closeModal(); filtrarReportes(); return; }
+    if (act.cae || act.cbte_nro) { toast('Este comprobante tiene CAE/número de ARCA: no se puede eliminar', false); return; }
+    if (act.estado_cobro || act.cobro_id || parseFloat(act.monto_pagado || 0) > 0) { toast('Tiene un cobro registrado: revertilo primero', false); return; }
+    // Si es una factura con notas de crédito asociadas, esas se eliminan primero
+    const ncs = await sbFetch('comprobantes', { select: 'id', filter: { factura_ref_id: `eq.${compId}` } });
+    if (ncs.length) { toast('Tiene notas de crédito asociadas (ID ' + ncs.map(n => n.id).join(', ') + '). Eliminá primero esas NC', false); return; }
+
     // Eliminar items del comprobante primero (FK constraint)
     const resItems = await fetch(`${SB_URL}/rest/v1/comprobante_items?comprobante_id=eq.${compId}`, {
       method: 'DELETE', headers: await getHeaders()
     });
     if (!resItems.ok) throw new Error(await resItems.text());
-    // Eliminar el comprobante
     await sbDelete('comprobantes', compId);
-    // Actualizar datos en memoria
-    if (window._reportesData) {
-      window._reportesData = window._reportesData.filter(r => r.id !== compId);
-    }
+    if (window._reportesData) window._reportesData = window._reportesData.filter(r => r.id !== compId);
     closeModal();
-    toast('Comprobante de prueba eliminado');
+    toast('Comprobante sin CAE eliminado');
     filtrarReportes();
   } catch(e) { toast('Error al eliminar: ' + e.message, false); }
 }
