@@ -577,7 +577,7 @@ async function sbGetValidToken() {
 
 // ===== MULTI-EMPRESA =====
 let empresaActual = null; // fila completa de la tabla 'empresas' actualmente logueada
-const TABLAS_MULTIEMPRESA = ['concurrentes','clientes','prestaciones','aranceles','comprobantes','recibos','configuracion','operadores','tareas_recurrentes','conciliaciones','conciliacion_movimientos','suspensiones'];
+const TABLAS_MULTIEMPRESA = ['concurrentes','clientes','prestaciones','aranceles','comprobantes','recibos','configuracion','operadores','tareas_recurrentes','conciliaciones','conciliacion_movimientos','suspensiones','control_superintendencia'];
 
 let currentSection = 'concurrentes';
 let editId = null;
@@ -920,7 +920,7 @@ window._cobNivel = 0;
 
 async function renderCobranzas(c) {
   const clientes = await sbFetch('clientes', { select: 'id,nombre,alias', order: 'nombre.asc' });
-  await Promise.all([pendCargar(true), parcCargar(true)]);
+  await Promise.all([pendCargar(true), parcCargar(true), supCargar(true)]);
   window._cobClientes = clientes;
   c.innerHTML = `<style>
       .an-viz{color-scheme:light;--an-cob:#2ABFBF;--an-ing:#3a40c8;--an-egr:#f47230;--an-net:#5b6170;--an-grid:rgba(0,0,0,.09);--an-surface:#fff;--an-tip-bg:#1b1d24;--an-tip-fg:#fff}
@@ -1030,6 +1030,7 @@ async function renderCobranzas(c) {
       <div class="cb-tabs" role="tablist">
         <button class="cb-tab on" id="cb-tab-pend" role="tab" onclick="cobTab('pend')">Pendientes de cobro <span class="n" id="cb-n-pend">0</span></button>
         <button class="cb-tab" id="cb-tab-parc" role="tab" onclick="cobTab('parc')">Pagos parciales <span class="n" id="cb-n-parc">0</span></button>
+        <button class="cb-tab" id="cb-tab-sup" role="tab" onclick="cobTab('sup')">Superintendencia <span class="n" id="cb-n-sup">0</span></button>
         <button class="cb-tab" id="cb-tab-fact" role="tab" onclick="cobTab('fact')">Facturación y cobranzas</button>
       </div>
       <div class="cb-filter"><label for="cob-cliente">Obra Social</label>
@@ -1051,6 +1052,8 @@ async function renderCobranzas(c) {
         <div id="an-parc" style="overflow-x:auto"></div>
       </div>
     </div>
+
+    <div id="cb-p-sup" hidden><div id="cb-sup"></div></div>
 
     <div id="cb-p-fact" hidden>
       <div class="an-kpis" id="an-cob-kpis"></div>
@@ -1076,7 +1079,7 @@ async function renderCobranzas(c) {
 }
 function cobTab(t) {
   window._cobTab = t;
-  ['pend', 'parc', 'fact'].forEach(n => {
+  ['pend', 'parc', 'sup', 'fact'].forEach(n => {
     const p = document.getElementById('cb-p-' + n), b = document.getElementById('cb-tab-' + n);
     if (p) p.hidden = (n !== t);
     if (b) { b.classList.toggle('on', n === t); b.setAttribute('aria-selected', n === t ? 'true' : 'false'); }
@@ -1084,7 +1087,7 @@ function cobTab(t) {
   if (t === 'fact') anCargarCobranzas();
 }
 function cobFiltrar() {
-  cobPintarKpis(); cobRenderPend(); anParcPintar();
+  cobPintarKpis(); cobRenderPend(); anParcPintar(); supRender();
   if (window._anCob && window._cobTab === 'fact') renderAnalisisCobranzas();
 }
 function cobSetNivel(n) { window._cobNivel = n; cobRenderPend(); }
@@ -1103,7 +1106,8 @@ function cobPintarKpis() {
     k('En plazo', ok.length, 'menos de ' + PEND_DIAS_AVISO + ' días · ' + anCorto(sm(ok)), CB_COL.ok) +
     k('Aviso ' + PEND_DIAS_AVISO + '–' + (PEND_DIAS_ALERTA - 1) + ' días', av.length, anCorto(sm(av)) + ' por reclamar', CB_COL.av) +
     k('Alerta ' + PEND_DIAS_ALERTA + '+ días', al.length, anCorto(sm(al)) + ' atrasado', CB_COL.al) +
-    k('Pagos parciales', p.length, anCorto(p.reduce((a, x) => a + x.saldo, 0)) + ' de saldo');
+    k('Pagos parciales', p.length, anCorto(p.reduce((a, x) => a + x.saldo, 0)) + ' de saldo') +
+    k('Superintendencia', supLista().filter(x => x.est === 'pend' || x.est === 'recontrol').length, 'para controlar');
   const np = document.getElementById('cb-n-pend'); if (np) np.textContent = l.length;
   const nq = document.getElementById('cb-n-parc'); if (nq) nq.textContent = p.length;
 }
@@ -1153,24 +1157,182 @@ function cobRenderPend() {
   }).join('');
 }
 
+
+// ===================== CONTROL EN SUPERINTENDENCIA =====================
+const SUP_DIAS = 35, SUP_RECONTROL = 10;
+window._supItems = []; window._supErr = null; window._supSel = new Set(); window._supFiltro = 'due';
+const SUP_EST = { cargada: 'Cargada en Superintendencia', no_ingreso: 'No ingresó', no_aplica: 'No aplica', pendiente: 'Volver a pendiente' };
+async function supFetchItems(ids) {
+  const out = [], h = await getHeaders();
+  for (let i = 0; i < ids.length; i += 40) {
+    const chunk = ids.slice(i, i + 40);
+    for (let from = 0; ; from += 1000) {
+      const url = `${SB_URL}/rest/v1/comprobante_items?select=comprobante_id,concurrente_id,concurrentes(nombre)&comprobante_id=in.(${chunk.join(',')})&order=id.asc`;
+      const res = await fetch(url, { headers: { ...h, 'Range-Unit': 'items', Range: `${from}-${from + 999}` } });
+      if (!res.ok) throw new Error(await res.text());
+      const rows = await res.json(); out.push(...rows);
+      if (rows.length < 1000) break;
+    }
+  }
+  return out;
+}
+async function supCargar(force) {
+  const t = Date.now();
+  if (!force && window._supCacheT && t - window._supCacheT < 60000) return;
+  try {
+    const ctl = await anFetchTodo('control_superintendencia', 'id,comprobante_id,estado,fecha_control,observacion,operador', '');
+    window._supErr = null;
+    const sel = 'id,tipo_comprobante,total,fecha,periodo_mes,periodo_anio,cliente_id,cbte_nro,punto_venta,cae,estado_cobro';
+    let comps = await anFetchTodo('comprobantes', sel, '&estado=eq.Emitido&estado_cobro=eq.false');
+    const tiene = new Set(comps.map(c => c.id));
+    const faltan = [...new Set(ctl.map(x => x.comprobante_id))].filter(id => !tiene.has(id));
+    for (let i = 0; i < faltan.length; i += 100) {
+      comps = comps.concat(await sbFetch('comprobantes', { select: sel, filter: { id: `in.(${faltan.slice(i, i + 100).join(',')})` } }));
+    }
+    const ultimo = {}; ctl.forEach(x => { ultimo[x.comprobante_id] = x; });   // id asc: el último gana
+    const clientes = await sbFetch('clientes', { select: 'id,nombre,alias' });
+    const cli = Object.fromEntries(clientes.map(c => [c.id, c.alias || c.nombre]));
+    const NC = ['Nota de Crédito C', 'NCE C'];
+    const hoy = new Date(); hoy.setHours(0, 0, 0, 0);
+    const dif = f => Math.round((hoy - new Date(String(f).slice(0, 10) + 'T00:00:00')) / 86400000);
+    const items = [];
+    comps.filter(c => !NC.includes(c.tipo_comprobante) && c.cae && c.cbte_nro && c.fecha).forEach(c => {
+      const u = ultimo[c.id] || null, dias = Math.max(0, dif(c.fecha));
+      let est = null;
+      if (!u || u.estado === 'pendiente') { if (dias >= SUP_DIAS) est = 'pend'; }
+      else if (u.estado === 'cargada') est = 'cargada';
+      else if (u.estado === 'no_aplica') est = 'no_aplica';
+      else if (u.estado === 'no_ingreso') est = dif(u.fecha_control) >= SUP_RECONTROL ? 'recontrol' : 'no_ingreso';
+      if (!est) return;
+      items.push({ id: c.id, clienteId: c.cliente_id, os: cli[c.cliente_id] || '—', nro: String(c.punto_venta || 1).padStart(5, '0') + '-' + String(c.cbte_nro).padStart(8, '0'),
+        periodo: ((c.periodo_mes || '') + ' ' + (c.periodo_anio || '')).trim(), total: parseFloat(c.total) || 0, fecha: String(c.fecha).slice(0, 10), dias, est, ctl: u, pac: '—' });
+    });
+    try {
+      const its = await supFetchItems(items.map(x => x.id));
+      const por = {}; its.forEach(r => { (por[r.comprobante_id] = por[r.comprobante_id] || {})[r.concurrente_id] = r.concurrentes?.nombre || ''; });
+      items.forEach(x => { const m = por[x.id]; if (!m) return; const n = Object.keys(m).length; x.pac = n === 1 ? (Object.values(m)[0] || '—') : 'Varios pacientes (' + n + ')'; });
+    } catch (e) { console.warn('pacientes:', e.message); }
+    window._supItems = items.sort((a, b) => b.dias - a.dias);
+    window._supCacheT = t;
+  } catch (e) {
+    window._supItems = []; window._supErr = e.message;
+    window._supCacheT = t;
+  }
+}
+function supDue() { return (window._supItems || []).filter(x => x.est === 'pend' || x.est === 'recontrol'); }
+function supLista() { const os = document.getElementById('cob-cliente')?.value || ''; return (window._supItems || []).filter(x => !os || String(x.clienteId) === os); }
+function supSetFiltro(f) { window._supFiltro = f; supRender(); }
+function supToggleSel(id, on) { if (on) window._supSel.add(id); else window._supSel.delete(id); supBarra(); }
+function supSelGrupo(key, on) {
+  (window._supGrupos || {})[key]?.forEach(id => { if (on) window._supSel.add(id); else window._supSel.delete(id); });
+  document.querySelectorAll('.sup-chk[data-g="' + key + '"]').forEach(ch => { ch.checked = on; });
+  supBarra();
+}
+function supLimpiarSel() { window._supSel.clear(); document.querySelectorAll('.sup-chk').forEach(ch => { ch.checked = false; }); supBarra(); }
+function supBarra() {
+  const el = document.getElementById('sup-selbar'); if (!el) return;
+  const n = window._supSel.size;
+  el.style.display = n ? 'flex' : 'none';
+  el.innerHTML = n ? `<span><b>${n}</b> ${n === 1 ? 'factura seleccionada' : 'facturas seleccionadas'}</span><span style="display:flex;gap:8px"><button class="btn btn-primary btn-sm" onclick="supMarcar([...window._supSel])">Marcar…</button><button class="btn btn-ghost btn-sm" onclick="supLimpiarSel()">Limpiar</button></span>` : '';
+}
+function supRender() {
+  const el = document.getElementById('cb-sup'); if (!el) return;
+  if (window._supErr) {
+    el.innerHTML = `<div class="cb-card cb-empty"><b>🛠</b>Todavía no está creada la tabla del control de Superintendencia.<div style="font-size:12px;margin-top:6px">Hay que correr el SQL <code>2026-12-17_control_superintendencia.sql</code> en Supabase.</div><div style="font-size:11px;margin-top:4px;color:var(--text3)">${escHtmlS(window._supErr).slice(0, 160)}</div></div>`;
+    const n = document.getElementById('cb-n-sup'); if (n) n.textContent = '0'; return;
+  }
+  const todos = supLista();
+  const cnt = k => todos.filter(x => k === 'due' ? (x.est === 'pend' || x.est === 'recontrol') : x.est === k).length;
+  const nn = document.getElementById('cb-n-sup'); if (nn) nn.textContent = cnt('due');
+  const f = window._supFiltro;
+  const chip = (k, t) => `<button class="cb-chip ${f === k ? 'on' : ''}" onclick="supSetFiltro('${k}')">${t} (${cnt(k)})</button>`;
+  const lista = todos.filter(x => f === 'due' ? (x.est === 'pend' || x.est === 'recontrol') : x.est === f);
+  let html = `<div class="cb-card" style="padding:14px 18px"><div style="font-size:13px;color:var(--text2)">Facturas emitidas que no están cobradas y cumplieron <b>${SUP_DIAS} días</b>. Verificá en la Superintendencia si fueron cargadas y dejá el registro. Las que figuran como <b>No ingresó</b> vuelven a aparecer cada <b>${SUP_RECONTROL} días</b>.</div></div>
+    <div class="cb-chips">${chip('due', 'Para controlar')}${chip('no_ingreso', 'No ingresó')}${chip('cargada', 'Cargadas')}${chip('no_aplica', 'No aplica')}</div>
+    <div id="sup-selbar" style="display:none;position:sticky;top:0;z-index:4;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;background:#2B2FA8;color:#fff;border-radius:12px;padding:10px 16px;margin-bottom:12px;box-shadow:0 6px 18px rgba(43,47,168,.3);font-size:13px"></div>`;
+  if (!lista.length) {
+    html += `<div class="cb-card cb-empty"><b>${f === 'due' ? '✅' : '—'}</b>${f === 'due' ? 'No hay facturas para controlar en este momento.' : 'No hay facturas en este estado.'}</div>`;
+    el.innerHTML = html; return;
+  }
+  const grupos = {}; window._supGrupos = {};
+  lista.forEach(x => { const k = x.clienteId + '|' + x.periodo; (grupos[k] = grupos[k] || { os: x.os, periodo: x.periodo, items: [] }).items.push(x); (window._supGrupos[k] = window._supGrupos[k] || []).push(x.id); });
+  const col = f === 'cargada' ? '#1fb5b5' : f === 'no_aplica' ? '#9aa0b4' : f === 'no_ingreso' ? '#d6336c' : '#e8a21a';
+  const fd = d => String(d).slice(0, 10).split('-').reverse().join('/');
+  html += Object.entries(grupos).sort((a, b) => Math.max(...b[1].items.map(x => x.dias)) - Math.max(...a[1].items.map(x => x.dias))).map(([k, g], i) => {
+    const id = 'sup-g-' + i, tot = g.items.reduce((a, x) => a + x.total, 0), key = escHtmlS(k);
+    return `<div class="cb-os open" id="${id}" style="--lv:${col}">
+      <div class="cb-os-h" style="grid-template-columns:minmax(150px,1.4fr) 1fr auto" onclick="cobToggle('${id}')">
+        <div><div class="cb-os-name">${escHtmlS(g.os)} · ${escHtmlS(g.periodo)}</div><div class="cb-os-meta">${g.items.length} ${g.items.length === 1 ? 'factura' : 'facturas'} · ${parcMoney(tot)}</div></div>
+        <div></div>
+        <div style="display:flex;align-items:center;gap:8px" onclick="event.stopPropagation()">
+          <label style="font-size:12px;color:var(--text2);display:flex;align-items:center;gap:6px;cursor:pointer"><input type="checkbox" onchange="supSelGrupo('${key}',this.checked)" style="width:15px;height:15px;accent-color:#2B2FA8"> Seleccionar todas</label>
+          <button class="btn btn-primary btn-sm" onclick="supMarcar(window._supGrupos['${key}'])">Marcar todas…</button></div>
+      </div>
+      <div class="cb-os-b">${g.items.map(x => {
+        const u = x.ctl;
+        const nota = x.est === 'recontrol' ? `<span class="cb-age" style="background:#fdecf2;color:#9d174d;margin-left:6px">↻ volver a controlar · no ingresó el ${fd(u.fecha_control)}</span>`
+          : u && x.est !== 'pend' ? `<span style="color:var(--text3)"> · ${SUP_EST[u.estado]} el ${fd(u.fecha_control)}${u.observacion ? ' · ' + escHtmlS(u.observacion) : ''}${u.operador ? ' · ' + escHtmlS(u.operador) : ''}</span>` : '';
+        return `<div class="cb-row"><span style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><input type="checkbox" class="sup-chk" data-g="${key}" ${window._supSel.has(x.id) ? 'checked' : ''} onchange="supToggleSel(${x.id},this.checked)" style="width:15px;height:15px;accent-color:#2B2FA8"><span>N° ${escHtmlS(x.nro)} · <b>${escHtmlS(x.pac)}</b> · emitida ${fd(x.fecha)} · ${x.dias} días · ${parcMoney(x.total)}${nota}</span></span>
+          <button class="btn btn-ghost btn-sm" onclick="supMarcar([${x.id}])">${u && x.est !== 'pend' ? 'Cambiar' : 'Marcar'}</button></div>`; }).join('')}</div></div>`;
+  }).join('');
+  el.innerHTML = html; supBarra();
+}
+function supMarcar(ids) {
+  if (!ids || !ids.length) return;
+  window._supMarcando = ids.slice();
+  const hay = (window._supItems || []).some(x => ids.includes(x.id) && x.ctl);
+  const opt = (v, t, ch) => `<label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:13.5px;padding:6px 0"><input type="radio" name="sup-est" value="${v}" ${ch ? 'checked' : ''} style="width:16px;height:16px;accent-color:#2B2FA8"> ${t}</label>`;
+  document.getElementById('modal-title').textContent = 'Control en Superintendencia';
+  document.getElementById('modal-body').innerHTML = `
+    <div style="display:flex;flex-direction:column;gap:12px;min-width:360px">
+      <div style="background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:10px 14px;font-size:13px"><b>${ids.length}</b> ${ids.length === 1 ? 'factura' : 'facturas'} a marcar</div>
+      <div>${opt('cargada', 'Cargada en Superintendencia', true)}${opt('no_ingreso', 'No ingresó (vuelve a avisar a los ' + SUP_RECONTROL + ' días)')}${opt('no_aplica', 'No aplica (no pasa por la Superintendencia)')}${hay ? opt('pendiente', 'Volver a pendiente de control') : ''}</div>
+      <div class="form-group"><label>Fecha del control</label><input type="date" id="sup-fecha" value="${fechaLocalISO()}"></div>
+      <div class="form-group"><label>Observación <span style="font-weight:400;color:#9ca3af">(opcional)</span></label><input type="text" id="sup-obs" placeholder="Ej: N° de trámite, motivo…" maxlength="200"></div>
+      <div class="form-actions"><button class="btn btn-ghost" onclick="closeModal()">Cancelar</button><button class="btn btn-primary" onclick="supConfirmar()">Guardar</button></div>
+    </div>`;
+  document.getElementById('modal').classList.add('open');
+}
+async function supConfirmar() {
+  const ids = window._supMarcando || [];
+  const estado = document.querySelector('input[name="sup-est"]:checked')?.value;
+  const fecha = document.getElementById('sup-fecha')?.value;
+  const obs = (document.getElementById('sup-obs')?.value || '').trim();
+  if (!ids.length || !estado) return;
+  if (!fecha) { toast('Indicá la fecha del control', false); return; }
+  try {
+    const rows = ids.map(id => ({ empresa_id: empresaActual.id, comprobante_id: id, estado, fecha_control: fecha, observacion: obs || null, operador: window.operadorActual?.nombre || null }));
+    const res = await fetch(`${SB_URL}/rest/v1/control_superintendencia`, { method: 'POST', headers: { ...(await getHeaders()), Prefer: 'return=minimal' }, body: JSON.stringify(rows) });
+    if (!res.ok) throw new Error(await res.text());
+    closeModal();
+    window._supSel.clear();
+    toast(ids.length === 1 ? 'Control registrado' : ids.length + ' controles registrados');
+    await supCargar(true);
+    cobPintarKpis(); supRender();
+    cobRefrescarAvisos();
+  } catch (e) { toast('Error al guardar: ' + e.message, false); }
+}
+
 // Avisos discretos: numerito en el menú + una línea fina cuando hay atrasos
 async function cobRefrescarAvisos() {
-  try { await Promise.all([pendCargar(), parcCargar()]); } catch (e) { return; }
+  try { await Promise.all([pendCargar(), parcCargar(), supCargar()]); } catch (e) { return; }
   const pend = window._pendTodas || [];
   const al = pend.filter(x => pendNivel(x.dias) === 2).length, av = pend.filter(x => pendNivel(x.dias) === 1).length;
   const pa = (window._parcTodos || []).filter(x => x.dias != null && x.dias >= PARC_DIAS_ALERTA).length;
+  const su = supDue().length;
   const badge = document.getElementById('nav-cobranzas-badge');
   if (badge) {
-    const n = al + av + pa;
-    if (n > 0) { badge.textContent = n > 99 ? '99+' : n; badge.style.background = al > 0 ? CB_COL.al : CB_COL.av; badge.style.display = 'inline-block'; badge.title = al + ' con ' + PEND_DIAS_ALERTA + '+ días · ' + av + ' entre ' + PEND_DIAS_AVISO + ' y ' + (PEND_DIAS_ALERTA - 1) + ' · ' + pa + ' pagos parciales sin completar'; }
+    const n = al + av + pa + su;
+    if (n > 0) { badge.textContent = n > 99 ? '99+' : n; badge.style.background = al > 0 ? CB_COL.al : CB_COL.av; badge.style.display = 'inline-block'; badge.title = al + ' con ' + PEND_DIAS_ALERTA + '+ días · ' + av + ' entre ' + PEND_DIAS_AVISO + ' y ' + (PEND_DIAS_ALERTA - 1) + ' · ' + pa + ' pagos parciales sin completar · ' + su + ' para controlar en Superintendencia'; }
     else badge.style.display = 'none';
   }
   const prev = document.getElementById('cob-linea'); if (prev) prev.remove();
   const c = document.getElementById('content');
-  if (!c || currentSection === 'cobranzas' || (!al && !pa)) return;
+  if (!c || currentSection === 'cobranzas' || (!al && !pa && !su)) return;
   const partes = [];
   if (al) partes.push(`<b>${al}</b> ${al === 1 ? 'factura lleva' : 'facturas llevan'} ${PEND_DIAS_ALERTA}+ días sin cobro`);
   if (pa) partes.push(`<b>${pa}</b> ${pa === 1 ? 'pago parcial' : 'pagos parciales'} sin completar`);
+  if (su) partes.push(`<b>${su}</b> ${su === 1 ? 'factura' : 'facturas'} para controlar en Superintendencia`);
   const div = document.createElement('div');
   div.id = 'cob-linea';
   div.style.cssText = 'display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:12.5px;color:var(--text2);background:#fff;border:1px solid var(--border);border-left:3px solid ' + (al ? CB_COL.al : CB_COL.av) + ';border-radius:8px;padding:6px 12px;margin-bottom:12px';
