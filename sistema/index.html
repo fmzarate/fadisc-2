@@ -5626,6 +5626,25 @@ async function abrirConciliacionBancaria() {
   cargarListaConciliaciones();
 }
 
+// Importe de una celda de extracto (número, o texto en formato argentino 1.234,56)
+function anParseImporte(v) {
+  if (typeof v === 'number') return v;
+  let t = String(v == null ? '' : v).replace(/[^\d.,-]/g, '');
+  if (!t) return 0;
+  if (t.includes(',')) t = t.replace(/\./g, '').replace(',', '.');
+  return parseFloat(t) || 0;
+}
+// Busca un CUIT (11 dígitos seguidos) dentro del texto de las celdas de la fila (ej. concepto "CREDIN:...-30546676427")
+function extraerCuitConcepto(fila) {
+  let cuit = '', texto = '';
+  for (const c of fila) {
+    if (typeof c !== 'string') continue;
+    const m = [...c.matchAll(/(?<!\d)(\d{11})(?!\d)/g)];
+    if (m.length) { cuit = m[m.length - 1][1]; texto = c.trim(); }
+  }
+  return { cuit, texto };
+}
+
 async function procesarExtractoBancario(file) {
   if (!file) return;
   const resultDiv = document.getElementById('conciliacion-resultado-modal') || document.getElementById('conciliacion-resultado');
@@ -5652,18 +5671,29 @@ async function procesarExtractoBancario(file) {
 
     // Detectar fila de encabezados
     let headerRow = 0;
+    let headerRowEncontrada = false;
     for (let i = 0; i < Math.min(5, filas.length); i++) {
-      if (filas[i].some(c => /fecha/i.test(String(c)))) { headerRow = i; break; }
+      if (filas[i].some(c => /fecha/i.test(String(c)))) { headerRow = i; headerRowEncontrada = true; break; }
+    }
+    // Bancos con encabezado más abajo (ej. Macro): buscar hasta la fila 40 una fila con "Fecha" + una columna de importe
+    if (!headerRowEncontrada) {
+      for (let i = 5; i < Math.min(40, filas.length); i++) {
+        const hs = filas[i].map(c => String(c).toLowerCase().trim());
+        if (hs.some(h => h.startsWith('fecha')) && hs.some(h => /importe|monto|cr[eé]dit|haber/.test(h))) { headerRow = i; break; }
+      }
     }
     const headers = filas[headerRow].map(h => String(h).toLowerCase().trim());
 
     // Detectar columnas clave
     const iFecha   = headers.findIndex(h => h.includes('fecha'));
     const iCredito = headers.findIndex(h => h.includes('crédit') || h.includes('credit') || h.includes('haber'));
+    // Sin columna de crédito: usar una columna "Importe" con signo (créditos positivos), ej. Banco Macro
+    const iImporte = iCredito === -1 ? headers.findIndex(h => h.includes('importe') || h.includes('monto')) : -1;
+    const modoImporte = iCredito === -1 && iImporte !== -1;
 
     // Detectar columna CUIT escaneando datos: buscar celda con exactamente 11 dígitos (formato CUIT argentino)
     let iCuit = -1;
-    for (let i = headerRow + 1; i < Math.min(headerRow + 6, filas.length); i++) {
+    for (let i = headerRow + 1; !modoImporte && i < Math.min(headerRow + 6, filas.length); i++) {
       for (let col = 0; col < filas[i].length; col++) {
         const val = String(filas[i][col] || '').replace(/\D/g,'');
         if (val.length === 11) { iCuit = col; break; }
@@ -5701,13 +5731,14 @@ async function procesarExtractoBancario(file) {
     const movimientos = [];
     for (let i = headerRow + 1; i < filas.length; i++) {
       const fila = filas[i];
-      const credito = parseFloat(String(fila[iCredito] || '0').replace(/[^\d.,-]/g,'').replace(',','.')) || 0;
+      const credito = modoImporte ? anParseImporte(fila[iImporte]) : (parseFloat(String(fila[iCredito] || '0').replace(/[^\d.,-]/g,'').replace(',','.')) || 0);
       if (credito <= 0) continue;
       const fecha = fila[iFecha] instanceof Date
         ? fila[iFecha].toISOString().slice(0,10)
         : String(fila[iFecha] || '').slice(0,10);
-      const nombre = String(fila[iNombre] || '').trim();
-      const cuitRaw = String(fila[iCuit] || '').replace(/\D/g,'');
+      let nombre = String(fila[iNombre] || '').trim();
+      let cuitRaw = String(fila[iCuit] || '').replace(/\D/g,'');
+      if (modoImporte) { const ex = extraerCuitConcepto(fila); cuitRaw = ex.cuit; nombre = ex.texto; }
       const cliente = cuitRaw ? cuitMap[cuitRaw] : null;
       const pendientes = cliente ? (pendientesPorCliente[cliente.id] || []) : [];
       movimientos.push({ fecha, credito, nombre, cuit: cuitRaw, cliente, pendientes });
