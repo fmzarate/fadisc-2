@@ -12262,7 +12262,7 @@ async function renderAnalisis(c) {
           <table class="table">
             <thead><tr>
               <th>Apellido y nombre</th><th>DNI</th><th>Obra Social</th><th>Prestación</th>
-              <th>Períodos no facturados</th><th>Suspendido el</th><th>Estado</th><th>Días</th><th>Motivo</th>
+              <th>Períodos no facturados</th><th>Suspendido el</th><th>Estado</th><th>Días</th><th>Motivo</th><th></th>
             </tr></thead>
             <tbody id="an-susp-tbody"></tbody>
           </table>
@@ -12615,7 +12615,7 @@ function renderAnalisisSuspendidos() {
   const tb = document.getElementById('an-susp-tbody');
   if (!tb) return;
   if (window._analisisSuspErr) {
-    tb.innerHTML = `<tr><td colspan="9" style="text-align:center;color:var(--amber);padding:24px">⚠ No se pudo leer el registro de suspensiones (¿falta crear la tabla en Supabase?)</td></tr>`;
+    tb.innerHTML = `<tr><td colspan="10" style="text-align:center;color:var(--amber);padding:24px">⚠ No se pudo leer el registro de suspensiones (¿falta crear la tabla en Supabase?)</td></tr>`;
     document.getElementById('an-susp-count').textContent = '';
     return;
   }
@@ -12636,8 +12636,65 @@ function renderAnalisisSuspendidos() {
     <td>${x.fecha_hasta ? 'Finalizada<div style="font-size:11px;color:var(--text3)">' + formatDate(x.fecha_hasta) + '</div>' : '<span class="badge ' + (suspPendiente(x) ? 'badge-amber' : 'badge-blue') + '">' + suspEstadoTexto(x) + '</span>'}</td>
     <td style="text-align:center">${diasSusp(x)}</td>
     <td style="min-width:220px;white-space:pre-wrap">${escHtmlS(x.motivo)}</td>
-  </tr>`).join('') || '<tr><td colspan="9" style="text-align:center;color:var(--text3);padding:24px">Sin suspensiones registradas</td></tr>';
+    <td><button class="btn btn-ghost btn-sm" style="color:#dc2626;border-color:#fca5a5" title="Eliminar registro (requiere clave de operador)" onclick="anPedirClaveEliminarSusp(${x.id})">Eliminar</button></td>
+  </tr>`).join('') || '<tr><td colspan="10" style="text-align:center;color:var(--text3);padding:24px">Sin suspensiones registradas</td></tr>';
   document.getElementById('an-susp-count').textContent = `${list.length} registro(s) de suspensión`;
+}
+// ── ELIMINAR REGISTRO DE SUSPENSIÓN (requiere clave de operador) ──
+function anPedirClaveEliminarSusp(sid) {
+  const x = (window._analisisSusp || []).find(z => z.id === sid); if (!x) return;
+  const c = (window._analisisData || []).find(r => r.id === x.concurrente_id);
+  const ofrecerActivar = !x.fecha_hasta && c && c.estado === 'Suspendido';
+  document.getElementById('modal-title').textContent = 'Eliminar registro de suspensión';
+  document.getElementById('modal-body').innerHTML = `
+    <div style="display:flex;flex-direction:column;gap:14px">
+      <div style="background:#fee2e2;border:1px solid #fca5a5;border-radius:8px;padding:12px;font-size:13px;color:#991b1b">
+        ⚠️ Se va a eliminar <strong>definitivamente</strong> este registro. No se puede deshacer.
+        <div style="margin-top:8px;color:#7f1d1d;font-size:12.5px"><b>${escHtmlS(c ? c.nombre : 'Concurrente')}</b><br>${escHtmlS(suspRangoTexto(x))}<br>Motivo: ${escHtmlS(x.motivo || '—')}</div>
+      </div>
+      ${ofrecerActivar ? `<label style="display:flex;gap:8px;align-items:flex-start;font-size:13px;cursor:pointer;background:#f0fdf4;border:1px solid #bbf7d0;border-radius:8px;padding:10px">
+        <input type="checkbox" id="del-susp-activar" checked style="margin-top:2px;width:16px;height:16px;flex:none;cursor:pointer">
+        <span><b>Volver el concurrente a Activo</b><br><span style="font-size:12px;color:var(--text2)">Hoy figura Suspendido. Destildalo si querés que siga suspendido sin este registro.</span></span></label>` : ''}
+      <div class="form-group">
+        <label>Clave de operador (4 dígitos)</label>
+        <input type="password" id="del-susp-clave" maxlength="4" placeholder="••••" style="text-align:center;letter-spacing:8px;font-size:18px" onkeydown="if(event.key==='Enter')anConfirmarEliminarSusp(${sid})">
+      </div>
+      <div class="form-actions">
+        <button class="btn btn-ghost" onclick="closeModal()">Cancelar</button>
+        <button class="btn btn-danger" onclick="anConfirmarEliminarSusp(${sid})">🗑️ Eliminar registro</button>
+      </div>
+    </div>`;
+  document.getElementById('modal').classList.add('open');
+  setTimeout(() => document.getElementById('del-susp-clave')?.focus(), 100);
+}
+async function anConfirmarEliminarSusp(sid) {
+  const x = (window._analisisSusp || []).find(z => z.id === sid); if (!x) return;
+  const clave = document.getElementById('del-susp-clave')?.value;
+  if (!clave || clave.length !== 4) { toast('Ingresá los 4 dígitos de la clave', false); return; }
+  const rlKey = 'clave_operador';
+  const rl = rlCheck(rlKey);
+  if (rl.blocked) { toast(rl.msg, false); return; }
+  try {
+    const config = await sbFetch('configuracion', { select: 'clave_operador' });
+    const claveGuardada = config[0]?.clave_operador || '0000';
+    if (clave !== claveGuardada) { rlFail(rlKey); toast('Clave incorrecta', false); return; }
+    rlReset(rlKey);
+    const activar = !!document.getElementById('del-susp-activar')?.checked;
+    const h = await getHeaders();
+    const res = await fetch(`${SB_URL}/rest/v1/suspensiones?id=eq.${sid}&empresa_id=eq.${empresaActual.id}`, { method: 'DELETE', headers: { ...h, Prefer: 'return=representation' } });
+    if (!res.ok) throw new Error(await res.text());
+    const borrados = await res.json().catch(() => []);
+    if (Array.isArray(borrados) && !borrados.length) throw new Error('No se encontró el registro o no tiene permisos para eliminarlo');
+    if (activar) {
+      await sbUpdate('concurrentes', x.concurrente_id, { estado: 'Activo', fecha_suspension: null });
+      const c = (window._analisisData || []).find(r => r.id === x.concurrente_id); if (c) c.estado = 'Activo';
+    }
+    window._analisisSusp = (window._analisisSusp || []).filter(z => z.id !== sid);
+    window._suspCacheT = 0;
+    closeModal();
+    toast('Registro de suspensión eliminado');
+    renderAnalisisSuspendidos(); renderAnalisisResumen(); suspRefrescarAlerta();
+  } catch (e) { toast('Error al eliminar: ' + e.message, false); }
 }
 function exportarSuspensionesExcel() {
   const list = getSuspensionesFiltradas();
