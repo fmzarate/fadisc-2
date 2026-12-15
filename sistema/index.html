@@ -3136,6 +3136,8 @@ function onCobroTipoDiffChange() {
   } else if (tipo === 'parcial') {
     montosPanel.style.display = 'none';
     retGroup.style.display = 'none'; debGroup.style.display = 'none';
+    document.getElementById('cobro-retencion').value = '0';
+    document.getElementById('cobro-debito').value = '0';
     debDetalleWrap.style.display = 'none';
     document.getElementById('cobro-neto-display').style.display = 'none';
     return; // no llamar onCobroMontoChange
@@ -3214,15 +3216,17 @@ async function confirmarCobro(compId) {
     const esPagoParcial = diff > 0.009 && tipoDiff === 'parcial';
     // Para pago parcial: el neto real es el importe recibido; para cobro normal: totalFact - ret - deb
     const netoReal = esPagoParcial ? importe : neto;
+    const retGuardar = esPagoParcial ? 0 : ret;
+    const debGuardar = esPagoParcial ? 0 : deb;
 
     // 1. Guardar cobro en tabla cobros
     const cobro = {
       empresa_id: empresaActual.id,
       fecha,
       importe_transferido: netoReal,
-      retenciones: ret,
-      debito: deb,
-      detalle_debito: detalleDeb ? { texto: detalleDeb } : null,
+      retenciones: retGuardar,
+      debito: debGuardar,
+      detalle_debito: (detalleDeb && !esPagoParcial) ? { texto: detalleDeb } : null,
       comprobante_id: compId
     };
     const cobroRes = await sbInsert('cobros', cobro);
@@ -3274,8 +3278,8 @@ async function confirmarCobro(compId) {
       cliente_condicion_iva: cli.condicion_iva || null,
       items: itemsRec,
       importe: netoReal,
-      debito: deb,
-      retenciones: ret,
+      debito: debGuardar,
+      retenciones: retGuardar,
       transferencia: netoReal,
       observaciones: obsBase || null
     };
@@ -12523,9 +12527,8 @@ function anCobCalcular(anio) {
       const cb = cobroPorId[c.cobro_id];
       if (cb) { const suma = sumaPorCobro[cb.id] || total; const share = suma > 0 ? total / suma : 1; m.ret += f(cb.retenciones) * share; m.deb += f(cb.debito) * share; }
     } else if (f(c.monto_pagado) > 0) {
-      let r = 0, dd = 0;
-      (parcialesPorComp[c.id] || []).forEach(cb => { r += f(cb.retenciones); dd += f(cb.debito); });
-      m.bruto += f(c.monto_pagado) + r + dd; m.ret += r; m.deb += dd;
+      // Pago parcial: solo cuenta lo efectivamente abonado (retenciones/débitos recién se imputan al cerrar la factura)
+      m.bruto += f(c.monto_pagado);
     }
   });
   meses.forEach(m => { m.neto = m.bruto - m.ret - m.deb; m.dif = m.fact - m.bruto; if (Math.abs(m.dif) < 0.5) m.dif = 0; m.pct = m.fact > 0 ? Math.min(100, m.bruto / m.fact * 100) : null; });
