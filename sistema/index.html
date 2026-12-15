@@ -822,6 +822,91 @@ function parcCobrarSaldo(id) {
     else if (++n > 60) { clearInterval(iv); toast('No pude abrir el cobro automáticamente. Buscá la factura en Reportes y tocá "Cobrar".', false); }
   }, 100);
 }
+
+// ----- Facturas emitidas sin cobro: aviso a los 70 días y alerta a los 90 (solo informativo) -----
+const PEND_DIAS_AVISO = 70, PEND_DIAS_ALERTA = 90;
+window._pendTodas = [];
+function pendNivel(d) { return d >= PEND_DIAS_ALERTA ? 2 : d >= PEND_DIAS_AVISO ? 1 : 0; }
+async function pendCargar(force) {
+  const t = Date.now();
+  if (!force && window._pendCacheT && t - window._pendCacheT < 60000) return;
+  try {
+    const comps = await anFetchTodo('comprobantes', 'id,tipo_comprobante,total,monto_pagado,fecha,periodo_mes,periodo_anio,cliente_id,cbte_nro,punto_venta,cae', '&estado=eq.Emitido&estado_cobro=eq.false');
+    const NC = ['Nota de Crédito C', 'NCE C'];
+    const facts = comps.filter(c => !NC.includes(c.tipo_comprobante) && c.cae && c.cbte_nro && c.fecha);
+    if (!facts.length) { window._pendTodas = []; window._pendCacheT = t; return; }
+    const ncs = await anFetchTodo('comprobantes', 'id,total,factura_ref_id', '&estado=eq.Emitido&factura_ref_id=not.is.null');
+    const ncPor = {};
+    ncs.forEach(n => { ncPor[n.factura_ref_id] = (ncPor[n.factura_ref_id] || 0) + (parseFloat(n.total) || 0); });
+    const clientes = await sbFetch('clientes', { select: 'id,nombre,alias' });
+    const cli = Object.fromEntries(clientes.map(c => [c.id, c.alias || c.nombre]));
+    const hoy = new Date(); hoy.setHours(0, 0, 0, 0);
+    window._pendTodas = facts.map(c => {
+      const saldo = Math.round(((parseFloat(c.total) || 0) - (ncPor[c.id] || 0) - (parseFloat(c.monto_pagado) || 0)) * 100) / 100;
+      const dias = Math.max(0, Math.round((hoy - new Date(String(c.fecha).slice(0, 10) + 'T00:00:00')) / 86400000));
+      return { id: c.id, clienteId: c.cliente_id, os: cli[c.cliente_id] || '—', nro: String(c.punto_venta || 1).padStart(5, '0') + '-' + String(c.cbte_nro).padStart(8, '0'),
+        periodo: ((c.periodo_mes || '') + ' ' + (c.periodo_anio || '')).trim(), total: parseFloat(c.total) || 0, saldo, fecha: String(c.fecha).slice(0, 10), dias };
+    }).filter(x => x.saldo > 0.5).sort((a, b) => b.dias - a.dias);
+    window._pendCacheT = t;
+  } catch (e) { window._pendTodas = []; console.warn('pendientes de cobro:', e.message); }
+}
+function pendDetalleHtml(items) {
+  return items.map(x => `<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:5px 0;border-top:1px solid #e5e7eb;font-size:12px">
+    <span>N° ${escHtmlS(x.nro)} · ${escHtmlS(x.periodo)} · emitida ${x.fecha.split('-').reverse().join('/')} · <b>${x.dias} días</b> · saldo <b>${parcMoney(x.saldo)}</b></span>
+    <button class="btn btn-ghost btn-sm" onclick="parcCobrarSaldo(${x.id})">Cobrar</button></div>`).join('');
+}
+function pendToggle(id) { const el = document.getElementById(id); if (el) el.style.display = el.style.display === 'none' ? 'block' : 'none'; }
+function pendBloque(lista, nivel) {
+  if (!lista.length) return '';
+  const rojo = nivel === 2;
+  const col = rojo ? { bg: '#fef2f2', br: '#f87171', tx: '#991b1b', row: '#fecaca' } : { bg: '#fffbeb', br: '#fbbf24', tx: '#92400e', row: '#fde68a' };
+  const por = {};
+  lista.forEach(x => { (por[x.clienteId] = por[x.clienteId] || { os: x.os, items: [] }).items.push(x); });
+  const grupos = Object.entries(por).map(([k, g]) => ({ k, os: g.os, items: g.items, saldo: g.items.reduce((a, x) => a + x.saldo, 0), max: Math.max(...g.items.map(x => x.dias)) })).sort((a, b) => b.max - a.max);
+  const vis = grupos.slice(0, 6);
+  const titulo = rojo ? `${lista.length} ${lista.length === 1 ? 'factura pendiente de cobro' : 'facturas pendientes de cobro'} con ${PEND_DIAS_ALERTA} días o más`
+                      : `${lista.length} ${lista.length === 1 ? 'factura' : 'facturas'} entre ${PEND_DIAS_AVISO} y ${PEND_DIAS_ALERTA - 1} días sin cobro registrado`;
+  const sub = rojo ? 'Siguen sin liquidación ingresada. Hay que reclamar o registrar el cobro.' : 'Debería haber ingresado el pago o la liquidación.';
+  return `<div style="background:${col.bg};border:1.5px solid ${col.br};border-radius:12px;padding:14px 16px;margin-bottom:12px">
+    <div style="font-weight:700;color:${col.tx};font-size:14px;margin-bottom:4px">${rojo ? '🔴' : '⚠'} ${titulo}</div>
+    <div style="font-size:12px;color:${col.tx};margin-bottom:6px">${sub}</div>
+    ${vis.map((g, i) => { const did = 'pend-d-' + nivel + '-' + i; return `<div style="background:#fff;border:1px solid ${col.row};border-radius:8px;padding:8px 12px;margin-top:6px">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap"><div style="font-size:13px"><b>${escHtmlS(g.os)}</b> · ${g.items.length} ${g.items.length === 1 ? 'factura' : 'facturas'} · saldo <b>${parcMoney(g.saldo)}</b> · la más antigua: ${g.max} días</div>
+      <button class="btn btn-ghost btn-sm" onclick="pendToggle('${did}')">Ver detalle</button></div>
+      <div id="${did}" style="display:none;margin-top:6px">${pendDetalleHtml(g.items)}</div></div>`; }).join('')}
+    ${grupos.length > vis.length ? `<div style="font-size:12px;color:${col.tx};margin-top:8px">y ${grupos.length - vis.length} obras sociales más — <a href="#" onclick="parcVerTodos();return false" style="color:${col.tx};font-weight:600">ver la lista completa en Análisis</a></div>` : ''}
+  </div>`;
+}
+function pendPintarAlerta() {
+  const c = document.getElementById('content'); if (!c) return;
+  const prev = document.getElementById('pend-alerta'); if (prev) prev.remove();
+  const todas = window._pendTodas || [];
+  const rojas = todas.filter(x => pendNivel(x.dias) === 2), amarillas = todas.filter(x => pendNivel(x.dias) === 1);
+  if (!rojas.length && !amarillas.length) return;
+  const div = document.createElement('div');
+  div.id = 'pend-alerta';
+  div.innerHTML = pendBloque(rojas, 2) + pendBloque(amarillas, 1);
+  c.insertBefore(div, c.firstChild);
+}
+function pendRefrescarAlerta() { pendCargar().then(pendPintarAlerta); }
+async function anPendPintar() {
+  const el = document.getElementById('an-pend'); if (!el) return;
+  await pendCargar();
+  const os = document.getElementById('an-cliente')?.value || '';
+  const l = (window._pendTodas || []).filter(x => !os || String(x.clienteId) === os);
+  if (!l.length) { el.innerHTML = '<div style="color:var(--text3);font-size:13px;padding:8px 0">No hay facturas emitidas pendientes de cobro.</div>'; return; }
+  const tot = l.reduce((a, x) => a + x.saldo, 0);
+  const n2 = l.filter(x => pendNivel(x.dias) === 2).length, n1 = l.filter(x => pendNivel(x.dias) === 1).length;
+  const MAX = 300, vis = l.slice(0, MAX);
+  el.innerHTML = `<div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:10px;font-size:12.5px">
+      <span style="background:#fef2f2;color:#991b1b;border-radius:12px;padding:3px 12px;font-weight:600">🔴 ${n2} con ${PEND_DIAS_ALERTA}+ días</span>
+      <span style="background:#fffbeb;color:#92400e;border-radius:12px;padding:3px 12px;font-weight:600">⚠ ${n1} entre ${PEND_DIAS_AVISO} y ${PEND_DIAS_ALERTA - 1} días</span>
+      <span style="background:#f1f5f9;color:#475569;border-radius:12px;padding:3px 12px">Total saldo pendiente: <b>${parcMoney(tot)}</b> (${l.length} facturas)</span></div>
+    <table class="table"><thead><tr><th>Obra Social</th><th>Factura</th><th>Período</th><th>Emitida</th><th style="text-align:right">Saldo</th><th style="text-align:center">Antigüedad</th></tr></thead><tbody>${vis.map(x => {
+      const n = pendNivel(x.dias); const st = n === 2 ? 'background:#fee2e2;color:#991b1b' : n === 1 ? 'background:#fef3c7;color:#92400e' : 'background:#f1f5f9;color:#475569';
+      return `<tr><td style="font-weight:500">${escHtmlS(x.os)}</td><td style="font-variant-numeric:tabular-nums">${escHtmlS(x.nro)}</td><td>${escHtmlS(x.periodo)}</td><td>${x.fecha.split('-').reverse().join('/')}</td><td style="text-align:right;font-weight:600">${parcMoney(x.saldo)}</td><td style="text-align:center"><span style="display:inline-block;padding:2px 10px;border-radius:12px;font-size:12px;font-weight:700;${st}">${x.dias} días${n === 2 ? ' 🔴' : n === 1 ? ' ⚠' : ''}</span></td></tr>`; }).join('')}</tbody></table>
+    ${l.length > MAX ? `<div style="font-size:12px;color:var(--text3);margin-top:6px">Se muestran las ${MAX} más antiguas de ${l.length}. Filtrá por obra social para ver el resto.</div>` : ''}`;
+}
 async function anParcPintar() {
   const el = document.getElementById('an-parc'); if (!el) return;
   await parcCargar();
@@ -1237,6 +1322,7 @@ async function render() {
     else await renderConfiguracion(c);
     suspRefrescarAlerta();
     parcRefrescarAlerta();
+    pendRefrescarAlerta();
   } catch(e) {
     c.innerHTML = `<div class="loading-state" style="color:var(--red)">Error al cargar datos: ${e.message}</div>`;
   }
@@ -3376,7 +3462,7 @@ async function confirmarCobro(compId) {
     }
 
     closeModal();
-    window._parcCacheT = 0;
+    window._parcCacheT = 0; window._pendCacheT = 0;
     toast('Cobro registrado. Generando recibo...');
     if (window._cbModoModulo) {
       await _registrarMovimientoConciliado(cobroId, [compId]);
@@ -12378,6 +12464,10 @@ async function renderAnalisis(c) {
         <div id="an-parc" style="overflow-x:auto"></div>
       </div>
       <div class="an-panel">
+        <h3>Facturas pendientes de cobro</h3><div class="sub">Facturas emitidas sin cobro registrado, ordenadas por antigüedad desde la emisión. Aviso a los 70 días y alerta a los 90.</div>
+        <div id="an-pend" style="overflow-x:auto"></div>
+      </div>
+      <div class="an-panel">
         <h3>Tendencia mensual</h3><div class="sub">Facturado vs cobrado por período</div>
         <div class="an-chartwrap" id="an-cob-wrap"><div id="an-cob-chart"></div><div class="an-tip" id="an-cob-tip"></div></div>
       </div>
@@ -12620,10 +12710,10 @@ function renderAnalisisResumen() {
 const AN_MESES_CORTO = ['Ene','Feb','Mar','Abr','May','Jun','Jul','Ago','Sep','Oct','Nov','Dic'];
 function anArs(n) { return (n || 0).toLocaleString('es-AR', { style: 'currency', currency: 'ARS', minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
 function anCorto(n) { const a = Math.abs(n); return (n < 0 ? '-' : '') + '$' + (a >= 1e6 ? (a / 1e6).toFixed(1).replace('.', ',') + 'M' : a >= 1e3 ? Math.round(a / 1e3) + 'K' : Math.round(a)); }
-async function anFetchTodo(table, select) {
+async function anFetchTodo(table, select, extra) {
   const h = await getHeaders(), out = [], size = 1000;
   for (let from = 0; ; from += size) {
-    const url = `${SB_URL}/rest/v1/${table}?select=${encodeURIComponent(select)}&empresa_id=eq.${empresaActual.id}&order=id.asc`;
+    const url = `${SB_URL}/rest/v1/${table}?select=${encodeURIComponent(select)}&empresa_id=eq.${empresaActual.id}${extra || ''}&order=id.asc`;
     const res = await fetch(url, { headers: { ...h, 'Range-Unit': 'items', Range: `${from}-${from + size - 1}` } });
     if (!res.ok) throw new Error(await res.text());
     const rows = await res.json();
@@ -12688,6 +12778,7 @@ function anSetAnioCob(y) { window._anCobAnio = y; renderAnalisisCobranzas(); }
 function renderAnalisisCobranzas() {
   const tEl = document.getElementById('an-cob-table'); if (!tEl) return;
   anParcPintar();
+  anPendPintar();
   const d = window._anCob;
   if (!d) return;
   if (d.err) { tEl.innerHTML = `<div style="padding:24px;color:var(--amber)">⚠ No se pudieron leer los datos: ${escHtmlS(d.err)}</div>`; return; }
