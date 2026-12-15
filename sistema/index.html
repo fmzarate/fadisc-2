@@ -1118,6 +1118,7 @@ function cobSegBar(ok, av, al, mini) {
 }
 function cobRenderPend() {
   const el = document.getElementById('cb-pend'); if (!el) return;
+  const dir = {}; (window._supItems || []).forEach(x => { if (x.est === 'no_aplica') dir[x.id] = x.ctl?.observacion || ''; });
   const l = cobPend();
   const sm = a => a.reduce((t, x) => t + x.saldo, 0);
   const ok = sm(l.filter(x => pendNivel(x.dias) === 0)), av = sm(l.filter(x => pendNivel(x.dias) === 1)), al = sm(l.filter(x => pendNivel(x.dias) === 2)), tot = ok + av + al;
@@ -1129,8 +1130,9 @@ function cobRenderPend() {
       <div><span class="cb-dot" style="background:${CB_COL.al}"></span>Alerta (${PEND_DIAS_ALERTA}+ días) <b>${parcMoney(al)}</b> · ${pct(al)}</div></div>`;
   const nv = window._cobNivel || 0;
   const chip = (n, t) => `<button class="cb-chip ${nv === n ? 'on' : ''}" onclick="cobSetNivel(${n})">${t}</button>`;
-  document.getElementById('cb-chips').innerHTML = chip(0, 'Todas') + chip(1, PEND_DIAS_AVISO + '+ días') + chip(2, PEND_DIAS_ALERTA + '+ días');
-  const lf = l.filter(x => pendNivel(x.dias) >= nv);
+  const nd = l.filter(x => x.id in dir).length;
+  document.getElementById('cb-chips').innerHTML = chip(0, 'Todas') + chip(1, PEND_DIAS_AVISO + '+ días') + chip(2, PEND_DIAS_ALERTA + '+ días') + (nd ? `<button class="cb-chip ${window._cobDirecto ? 'on' : ''}" onclick="window._cobDirecto=!window._cobDirecto;cobRenderPend()">Pagan directo (${nd})</button>` : '');
+  const lf = l.filter(x => pendNivel(x.dias) >= nv && (!window._cobDirecto || x.id in dir));
   if (!lf.length) { el.innerHTML = tot > 0 ? '<div class="cb-card cb-empty">No hay facturas en este rango.</div>' : ''; return; }
   const por = {};
   lf.forEach(x => { (por[x.clienteId] = por[x.clienteId] || { os: x.os, items: [] }).items.push(x); });
@@ -1152,7 +1154,7 @@ function cobRenderPend() {
         <div style="display:flex;align-items:center;gap:10px"><span class="cb-age" style="background:${ageBg}">${ico} ${g.max} días</span><svg class="cb-chev" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg></div>
       </div>
       <div class="cb-os-b">${g.items.map(x => { const n = pendNivel(x.dias); const c2 = n === 2 ? CB_COL.al : n === 1 ? CB_COL.av : CB_COL.ok;
-        return `<div class="cb-row"><span><span class="cb-dot" style="background:${c2};box-shadow:none;margin-right:6px"></span>N° ${escHtmlS(x.nro)} · ${escHtmlS(x.periodo)} · emitida ${fd(x.fecha)} · <b>${x.dias} días</b> · saldo <b>${parcMoney(x.saldo)}</b>${x.saldo < x.total - 0.5 ? ` <span style="color:var(--text3)">(de ${parcMoney(x.total)})</span>` : ''}</span><button class="btn btn-ghost btn-sm" onclick="parcCobrarSaldo(${x.id})">Cobrar</button></div>`; }).join('')}</div>
+        return `<div class="cb-row"><span><span class="cb-dot" style="background:${c2};box-shadow:none;margin-right:6px"></span>N° ${escHtmlS(x.nro)} · ${escHtmlS(x.periodo)} · emitida ${fd(x.fecha)} · <b>${x.dias} días</b> · saldo <b>${parcMoney(x.saldo)}</b>${x.id in dir ? ` <span class="cb-age" style="background:#ece9f7;color:#2B2FA8;margin-left:6px">Paga directo la obra social${dir[x.id] ? ' · ' + escHtmlS(dir[x.id]) : ''}</span>` : ''}${x.saldo < x.total - 0.5 ? ` <span style="color:var(--text3)">(de ${parcMoney(x.total)})</span>` : ''}</span><button class="btn btn-ghost btn-sm" onclick="parcCobrarSaldo(${x.id})">Cobrar</button></div>`; }).join('')}</div>
     </div>`;
   }).join('');
 }
@@ -1308,7 +1310,7 @@ async function supConfirmar() {
     window._supSel.clear();
     toast(ids.length === 1 ? 'Control registrado' : ids.length + ' controles registrados');
     await supCargar(true);
-    cobPintarKpis(); supRender();
+    cobPintarKpis(); supRender(); cobRenderPend();
     cobRefrescarAvisos();
   } catch (e) { toast('Error al guardar: ' + e.message, false); }
 }
