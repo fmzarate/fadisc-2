@@ -4195,15 +4195,8 @@ async function confirmarReversion(compId) {
             }
           });
         }
-        // Decrementar contador movimientos_registrados en la conciliación activa
-        if (afectados.length > 0 && window._conciliacionActiva?.id) {
-          const conc = window._conciliacionActiva;
-          conc.movimientos_registrados = Math.max(0, (conc.movimientos_registrados || 0) - afectados.length);
-          sbUpdate('conciliaciones', conc.id, {
-            movimientos_registrados: conc.movimientos_registrados,
-            estado: 'en_progreso'
-          }).catch(() => {});
-        }
+        // Decrementar el contador de la conciliación a la que pertenece cada movimiento liberado
+        for (const m of afectados) await concAjustarContador(m.conciliacion_id, -1);
       } catch(e2) {
         console.warn('No se pudieron liberar movimientos de conciliación:', e2.message);
       }
@@ -6992,14 +6985,7 @@ async function anularMovimientoConciliado(movId, idx) {
     });
 
     // 3. Actualizar contador de conciliación
-    const conc = window._conciliacionActiva;
-    if (conc && conc.id) {
-      conc.movimientos_registrados = Math.max(0, (conc.movimientos_registrados || 0) - 1);
-      await sbUpdate('conciliaciones', conc.id, {
-        movimientos_registrados: conc.movimientos_registrados,
-        estado: 'en_progreso'
-      }).catch(() => {});
-    }
+    await concAjustarContador(await concIdDeMovimiento(movId), -1);
 
     // 4. Actualizar en memoria y re-renderizar
     if (m) {
@@ -7035,11 +7021,7 @@ async function vincularCobroParcial(movId, idx, compId) {
     });
 
     // Actualizar contador de conciliación
-    const conc = window._conciliacionActiva;
-    if (conc && conc.id) {
-      conc.movimientos_registrados = (conc.movimientos_registrados || 0) + 1;
-      await sbUpdate('conciliaciones', conc.id, { movimientos_registrados: conc.movimientos_registrados }).catch(() => {});
-    }
+    await concAjustarContador(await concIdDeMovimiento(movId), 1, false);
 
     // Actualizar en memoria y re-renderizar
     const movList = window._conciliacionMovimientos || [];
@@ -7053,6 +7035,28 @@ async function vincularCobroParcial(movId, idx, compId) {
   } catch(e) { toast('Error al vincular: ' + e.message, false); }
 }
 
+// Contadores de extractos: siempre sobre el extracto al que pertenece el movimiento (no el que esté abierto)
+async function concIdDeMovimiento(movId) {
+  try {
+    const r = await sbFetch('conciliacion_movimientos', { select: 'conciliacion_id', filter: { id: 'eq.' + movId } });
+    return r?.[0]?.conciliacion_id || window._conciliacionActiva?.id || null;
+  } catch (e) { return window._conciliacionActiva?.id || null; }
+}
+async function concAjustarContador(concId, delta, completar) {
+  if (!concId) return;
+  try {
+    const r = await sbFetch('conciliaciones', { select: 'id,total_movimientos,movimientos_registrados', filter: { id: 'eq.' + concId } });
+    const c = r?.[0]; if (!c) return;
+    const reg = Math.max(0, (c.movimientos_registrados || 0) + delta);
+    const upd = { movimientos_registrados: reg };
+    if (delta < 0) upd.estado = 'en_progreso';
+    else if (completar && reg >= (c.total_movimientos || 0)) upd.estado = 'completado';
+    await sbUpdate('conciliaciones', concId, upd);
+    const a = window._conciliacionActiva;
+    if (a && a.id === concId) { a.movimientos_registrados = reg; if (upd.estado) a.estado = upd.estado; }
+  } catch (e) { console.warn('concAjustarContador:', e.message); }
+}
+
 async function _registrarMovimientoConciliado(cobroId, compIds) {
   const mov = window._movimientoActivo;
   if (!mov) return;
@@ -7063,13 +7067,7 @@ async function _registrarMovimientoConciliado(cobroId, compIds) {
       cobros_data: { cobro_id: cobroId, comp_ids: compIds },
       fecha_registro: new Date().toISOString()
     });
-    const conc = window._conciliacionActiva;
-    if (conc && conc.id) {
-      conc.movimientos_registrados = (conc.movimientos_registrados || 0) + 1;
-      const updateData = { movimientos_registrados: conc.movimientos_registrados };
-      if (conc.movimientos_registrados >= conc.total_movimientos) updateData.estado = 'completado';
-      await sbUpdate('conciliaciones', conc.id, updateData).catch(() => {});
-    }
+    await concAjustarContador(await concIdDeMovimiento(mov.movId), 1, true);
     // Actualizar en memoria
     const movList = window._conciliacionMovimientos || [];
     if (mov.idx !== undefined && movList[mov.idx]) {
