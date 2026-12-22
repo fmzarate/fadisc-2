@@ -3442,7 +3442,7 @@ async function eliminarComprobantePrueba(compId) {
       </div>
       <div class="form-group">
         <label>Clave de operador (4 dígitos)</label>
-        <input type="password" id="delcomp-clave" maxlength="4" placeholder="••••" style="text-align:center;letter-spacing:8px;font-size:18px">
+        <input type="password" id="delcomp-clave" maxlength="40" placeholder="••••" style="text-align:center;letter-spacing:2px;font-size:18px">
       </div>
       <div class="form-actions">
         <button class="btn btn-ghost" onclick="closeModal()">Cancelar</button>
@@ -3454,7 +3454,7 @@ async function eliminarComprobantePrueba(compId) {
 
 async function confirmarEliminarPrueba(compId) {
   const clave = document.getElementById('delcomp-clave')?.value;
-  if (!clave || clave.length !== 4) { toast('Ingresá los 4 dígitos de la clave', false); return; }
+  if (!clave) { toast('Ingresá la clave de operador', false); return; }
   const rlKey = 'clave_operador';
   const rl = rlCheck(rlKey);
   if (rl.blocked) { toast(rl.msg, false); return; }
@@ -4132,7 +4132,7 @@ async function revertirCobro(compId) {
       </div>
       <div class="form-group">
         <label>Clave de operador (4 dígitos)</label>
-        <input type="password" id="rev-clave" maxlength="4" placeholder="••••" style="text-align:center;letter-spacing:8px;font-size:18px">
+        <input type="password" id="rev-clave" maxlength="40" placeholder="••••" style="text-align:center;letter-spacing:2px;font-size:18px">
       </div>
       <div class="form-actions">
         <button class="btn btn-ghost" onclick="closeModal()">Cancelar</button>
@@ -4144,7 +4144,7 @@ async function revertirCobro(compId) {
 
 async function confirmarReversion(compId) {
   const clave = document.getElementById('rev-clave')?.value;
-  if (!clave || clave.length !== 4) { toast('Ingresá los 4 dígitos de la clave', false); return; }
+  if (!clave) { toast('Ingresá la clave de operador', false); return; }
   // Rate limiting para clave de operador
   const rlKey = 'clave_operador';
   const rl = rlCheck(rlKey);
@@ -4943,7 +4943,7 @@ function abrirEmisionLote(loteId) {
         </div>
         <div class="form-group">
           <label>Clave de operador (4 dígitos)</label>
-          <input type="password" id="lote-clave" maxlength="4" placeholder="••••" style="text-align:center;letter-spacing:8px;font-size:22px;max-width:160px" onkeydown="if(event.key==='Enter')confirmarEmisionLote(${loteId})">
+          <input type="password" id="lote-clave" maxlength="40" placeholder="••••" style="text-align:center;letter-spacing:2px;font-size:22px;max-width:240px" onkeydown="if(event.key==='Enter')confirmarEmisionLote(${loteId})">
         </div>
         <div style="display:flex;gap:10px;margin-top:16px">
           <button class="btn btn-ghost" onclick="verLote(${loteId})">← Volver</button>
@@ -4991,7 +4991,7 @@ function actualizarAvisoFechaLote(hoy) {
 
 async function confirmarEmisionLote(loteId) {
   const clave = document.getElementById('lote-clave')?.value;
-  if (!clave || clave.length !== 4) { toast('Ingresá los 4 dígitos de la clave', false); return; }
+  if (!clave) { toast('Ingresá la clave de operador', false); return; }
   // Rate limiting para clave de operador
   const rlKey = 'clave_operador';
   const rl = rlCheck(rlKey);
@@ -10654,7 +10654,7 @@ async function eliminarRecibo(id) {
       </div>
       <div class="form-group">
         <label>Clave de operador (4 dígitos)</label>
-        <input type="password" id="delrec-clave" maxlength="4" placeholder="••••" style="text-align:center;letter-spacing:8px;font-size:18px">
+        <input type="password" id="delrec-clave" maxlength="40" placeholder="••••" style="text-align:center;letter-spacing:2px;font-size:18px">
       </div>
       <div class="form-actions">
         <button class="btn btn-ghost" onclick="closeModal()">Cancelar</button>
@@ -10666,7 +10666,7 @@ async function eliminarRecibo(id) {
 
 async function confirmarEliminarRecibo(id) {
   const clave = document.getElementById('delrec-clave')?.value;
-  if (!clave || clave.length !== 4) { toast('Ingresá los 4 dígitos de la clave', false); return; }
+  if (!clave) { toast('Ingresá la clave de operador', false); return; }
   const rlKey = 'clave_operador';
   const rl = rlCheck(rlKey);
   if (rl.blocked) { toast(rl.msg, false); return; }
@@ -13599,7 +13599,7 @@ function anPedirClaveEliminarSusp(sid) {
         <span><b>Volver el concurrente a Activo</b><br><span style="font-size:12px;color:var(--text2)">Hoy figura Suspendido. Destildalo si querés que siga suspendido sin este registro.</span></span></label>` : ''}
       <div class="form-group">
         <label>Clave de operador (4 dígitos)</label>
-        <input type="password" id="del-susp-clave" maxlength="4" placeholder="••••" style="text-align:center;letter-spacing:8px;font-size:18px" onkeydown="if(event.key==='Enter')anConfirmarEliminarSusp(${sid})">
+        <input type="password" id="del-susp-clave" maxlength="40" placeholder="••••" style="text-align:center;letter-spacing:2px;font-size:18px" onkeydown="if(event.key==='Enter')anConfirmarEliminarSusp(${sid})">
       </div>
       <div class="form-actions">
         <button class="btn btn-ghost" onclick="closeModal()">Cancelar</button>
@@ -13612,7 +13612,7 @@ function anPedirClaveEliminarSusp(sid) {
 async function anConfirmarEliminarSusp(sid) {
   const x = (window._analisisSusp || []).find(z => z.id === sid); if (!x) return;
   const clave = document.getElementById('del-susp-clave')?.value;
-  if (!clave || clave.length !== 4) { toast('Ingresá los 4 dígitos de la clave', false); return; }
+  if (!clave) { toast('Ingresá la clave de operador', false); return; }
   const rlKey = 'clave_operador';
   const rl = rlCheck(rlKey);
   if (rl.blocked) { toast(rl.msg, false); return; }
@@ -16157,8 +16157,8 @@ function pedirClaveEliminarExtracto(concId, nombreArchivo) {
       </div>
       <div class="form-group">
         <label>Clave de operador (4 dígitos)</label>
-        <input type="password" id="del-conc-clave" maxlength="4" placeholder="••••"
-          style="text-align:center;letter-spacing:8px;font-size:18px"
+        <input type="password" id="del-conc-clave" maxlength="40" placeholder="••••"
+          style="text-align:center;letter-spacing:2px;font-size:18px"
           onkeydown="if(event.key==='Enter')confirmarEliminarExtracto(${concId})">
       </div>
       <div class="form-actions">
@@ -16172,7 +16172,7 @@ function pedirClaveEliminarExtracto(concId, nombreArchivo) {
 
 async function confirmarEliminarExtracto(concId) {
   const clave = document.getElementById('del-conc-clave')?.value;
-  if (!clave || clave.length !== 4) { toast('Ingresá los 4 dígitos de la clave', false); return; }
+  if (!clave) { toast('Ingresá la clave de operador', false); return; }
   try {
     const config = await sbFetch('configuracion', { select: 'clave_operador' });
     const claveGuardada = config[0]?.clave_operador || '0000';
