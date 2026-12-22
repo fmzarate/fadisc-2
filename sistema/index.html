@@ -5521,7 +5521,8 @@ async function renderConfiguracion(c) {
                 <input type="password" id="cfg-op-confirm" maxlength="40" autocomplete="off">
               </div>
             </div>
-            <div style="display:flex;justify-content:flex-end;margin-top:14px">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-top:14px">
+              <button class="btn" onclick="olvidoClaveOperador()">Olvidé mi clave de operador</button>
               <button class="btn btn-primary" onclick="cambiarClaveOperador()">Cambiar clave de operador</button>
             </div>
           </div>
@@ -6115,6 +6116,22 @@ async function cambiarClaveOperador() {
     toast('✅ Clave de operador actualizada');
     renderConfiguracion(document.getElementById('main-content'));
   } catch(e) { toast('Error al cambiar la clave de operador: ' + e.message, false); }
+}
+
+async function olvidoClaveOperador() {
+  if (!empresaActual) { toast('No hay empresa activa', false); return; }
+  if (!empresaActual.email) { toast('Primero cargá un email de recuperación en esta misma pantalla', false); return; }
+  if (!confirm('Se va a generar una clave de operador temporal y se enviará a ' + empresaActual.email + '. La clave actual dejará de funcionar. ¿Continuar?')) return;
+  try {
+    const resp = await fetch('/api/recuperar-clave-operador', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-fadisc-token': sbAccessToken || '' },
+      body: JSON.stringify({ empresaId: empresaActual.id })
+    });
+    const data = await resp.json();
+    if (data.ok) toast('✉️ ' + (data.message || 'Clave temporal enviada por email'));
+    else toast(data.error || 'No se pudo enviar la clave temporal', false);
+  } catch(e) { toast('Error de conexión. Intentá nuevamente.', false); }
 }
 
 async function descargarFactura(compId) {

@@ -61,7 +61,8 @@ async function exportarEmpresa(empresaId) {
   const resumen = [];
   for (const { name, filtro } of TABLAS) {
     try {
-      const rows = await sbGetAll(name, filtro);
+      let rows = await sbGetAll(name, filtro);
+      if (name === 'configuracion') rows = rows.map(({ clave_operador, ...resto }) => resto); // nunca exportar claves
       backup.tablas[name] = rows;
       resumen.push(`${name}: ${rows.length} registros`);
     } catch (e) {
