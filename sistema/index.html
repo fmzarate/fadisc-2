@@ -5499,6 +5499,33 @@ async function renderConfiguracion(c) {
             </div>
           </div>
 
+          <div style="border-top:1px solid var(--border)"></div>
+
+          <!-- Clave de operador -->
+          <div>
+            <div style="font-size:12px;font-weight:600;color:var(--text2);text-transform:uppercase;letter-spacing:.5px;margin-bottom:10px">Clave de operador</div>
+            <div style="font-size:12.5px;color:var(--text3);margin-bottom:12px;line-height:1.6">
+              Se pide para acciones delicadas (anular cobros, eliminar comprobantes sin CAE, etc.). Mínimo 6 caracteres, números y/o letras. ${cfg.clave_operador ? '' : '<strong style="color:#b45309">Todavía usa la clave inicial (0000): cambiala.</strong>'}
+            </div>
+            <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px;max-width:520px">
+              <div class="form-group">
+                <label>Clave actual</label>
+                <input type="password" id="cfg-op-actual" maxlength="40" autocomplete="off">
+              </div>
+              <div class="form-group">
+                <label>Nueva clave</label>
+                <input type="password" id="cfg-op-nueva" maxlength="40" autocomplete="off">
+              </div>
+              <div class="form-group">
+                <label>Confirmar</label>
+                <input type="password" id="cfg-op-confirm" maxlength="40" autocomplete="off">
+              </div>
+            </div>
+            <div style="display:flex;justify-content:flex-end;margin-top:14px">
+              <button class="btn btn-primary" onclick="cambiarClaveOperador()">Cambiar clave de operador</button>
+            </div>
+          </div>
+
         </div>
       </div>
 
@@ -6061,6 +6088,33 @@ async function cambiarClave(claveActualGuardada) {
     document.getElementById('cfg-clave-nueva').value = '';
     document.getElementById('cfg-clave-confirm').value = '';
   } catch(e) { toast('Error al cambiar clave: ' + e.message, false); }
+}
+
+async function cambiarClaveOperador() {
+  const actual = document.getElementById('cfg-op-actual')?.value || '';
+  const nueva = document.getElementById('cfg-op-nueva')?.value || '';
+  const confirmar = document.getElementById('cfg-op-confirm')?.value || '';
+  if (!empresaActual) { toast('No hay empresa activa', false); return; }
+  if (!actual) { toast('Ingresá la clave de operador actual', false); return; }
+
+  const rlKey = 'clave_operador';
+  const rl = rlCheck(rlKey);
+  if (rl.blocked) { toast(rl.msg, false); return; }
+
+  try {
+    const rows = await sbFetch('configuracion', { select: 'id,clave_operador' });
+    const fila = rows[0] || null;
+    const guardada = (fila && fila.clave_operador) || '0000';
+    if (actual !== String(guardada)) { rlFail(rlKey); toast('La clave actual es incorrecta', false); return; }
+    rlReset(rlKey);
+    if (nueva.length < 6) { toast('La nueva clave debe tener al menos 6 caracteres', false); return; }
+    if (nueva === '0000' || nueva === actual) { toast('Elegí una clave distinta a la actual y a la inicial', false); return; }
+    if (nueva !== confirmar) { toast('Las claves nuevas no coinciden', false); return; }
+    if (fila) await sbUpdate('configuracion', fila.id, { clave_operador: nueva });
+    else await sbInsert('configuracion', { clave_operador: nueva });
+    toast('✅ Clave de operador actualizada');
+    renderConfiguracion(document.getElementById('main-content'));
+  } catch(e) { toast('Error al cambiar la clave de operador: ' + e.message, false); }
 }
 
 async function descargarFactura(compId) {
