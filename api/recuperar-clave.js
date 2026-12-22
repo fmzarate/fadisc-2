@@ -1,4 +1,6 @@
-// ===== Función: recuperar clave de operador por email =====
+// ===== Función: recuperar la clave de acceso de la empresa por email =====
+// Requiere sesión iniciada (paso 1 del ingreso: correo y contraseña) y envía
+// la clave SOLO al email que la empresa tiene cargado.
 
 const SB_URL = process.env.SUPABASE_URL || 'https://qbsvsyhfjcjohttleeog.supabase.co';
 const SB_KEY = process.env.SUPABASE_SERVICE_KEY || process.env.SUPABASE_ANON_KEY;
@@ -15,9 +17,18 @@ async function sbGet(table, query) {
 
 const cors = {
   'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'Content-Type',
+  'Access-Control-Allow-Headers': 'Content-Type, x-fadisc-token',
   'Access-Control-Allow-Methods': 'POST, OPTIONS'
 };
+
+async function verificarSesion(req) {
+  const token = req.headers['x-fadisc-token'];
+  if (!token) throw new Error('No autenticado. Recargá la página e iniciá sesión nuevamente.');
+  const r = await fetch(`${SB_URL}/auth/v1/user`, {
+    headers: { apikey: SB_KEY, Authorization: `Bearer ${token}` }
+  });
+  if (!r.ok) throw new Error('Sesión inválida o expirada. Recargá la página.');
+}
 
 module.exports = async (req, res) => {
   Object.entries(cors).forEach(([k, v]) => res.setHeader(k, v));
@@ -26,19 +37,18 @@ module.exports = async (req, res) => {
   if (req.method !== 'POST') { res.status(405).json({ error: 'Método no permitido' }); return; }
 
   try {
+    await verificarSesion(req);
     const input = typeof req.body === 'string' ? JSON.parse(req.body) : (req.body || {});
     const { empresaId } = input;
     if (!empresaId) throw new Error('Falta empresaId');
 
     // Buscar empresa y email de contacto
-    const empresas = await sbGet('empresas', `id=eq.${empresaId}&select=nombre,email`);
+    const empresas = await sbGet('empresas', `id=eq.${empresaId}&select=nombre,email,clave_acceso`);
     if (!empresas.length) throw new Error('Empresa no encontrada');
-    const { nombre, email } = empresas[0];
+    const { nombre, email, clave_acceso } = empresas[0];
     if (!email) throw new Error('La empresa no tiene email configurado');
 
-    // Buscar operadores
-    const operadores = await sbGet('operadores', `empresa_id=eq.${empresaId}&select=nombre,clave,email`);
-    if (!operadores.length) throw new Error('No hay operadores configurados para esta empresa');
+    if (!clave_acceso) throw new Error('La empresa no tiene clave de acceso configurada.');
 
     if (!RESEND_API_KEY) {
       // Sin servicio de email configurado: no exponer contraseñas
@@ -50,7 +60,6 @@ module.exports = async (req, res) => {
 
     // Enviar email con Resend
     const destino = email;
-    const cuerpo = operadores.map(o => `• ${o.nombre || 'Operador'}: ${o.clave}`).join('\n');
 
     const emailRes = await fetch('https://api.resend.com/emails', {
       method: 'POST',
@@ -62,7 +71,7 @@ module.exports = async (req, res) => {
         from: 'FADISC <no-reply@fadisc.com.ar>',
         to: [destino],
         subject: 'Recuperación de clave - FADISC',
-        text: `Hola,\n\nLas claves de acceso al sistema FADISC para ${nombre} son:\n\n${cuerpo}\n\nSi no solicitaste esta información, ignorá este email.\n\nSistema FADISC`
+        text: `Hola,\n\nLa clave de acceso al sistema FADISC para ${nombre} es:\n\n${clave_acceso}\n\nSi no solicitaste esta información, ignorá este email.\n\nSistema FADISC`
       })
     });
 

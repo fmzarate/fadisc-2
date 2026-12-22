@@ -14118,7 +14118,7 @@ async function enviarRecuperoClave(empresaId) {
   try {
     const resp = await fetch('/api/recuperar-clave', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', 'x-fadisc-token': sbAccessToken || '' },
       body: JSON.stringify({ empresaId })
     });
     const data = await resp.json();
