@@ -3625,9 +3625,13 @@ async function abrirModalCobro(compId, prefill = {}) {
       <!-- Montos de retención / débito -->
       <div id="cobro-montos-panel" style="display:none;display:grid;grid-template-columns:1fr 1fr;gap:10px">
         <div class="form-group" id="cobro-ret-group" style="display:none">
-          <label>Retención $</label>
+          <label>${prefill.importe != null ? 'Retenciones impositivas $' : 'Retención $'}</label>
           <input type="number" id="cobro-retencion" step="0.01" value="0" oninput="onCobroMontoChange(${totalFact})">
         </div>
+        ${prefill.importe != null ? `<div class="form-group" id="cobro-otras-group" style="display:none">
+          <label>Otras retenciones $</label>
+          <input type="number" id="cobro-otras-ret" step="0.01" value="0" oninput="onCobroOtrasChange(${totalFact})">
+        </div>` : ''}
         <div class="form-group" id="cobro-deb-group" style="display:none">
           <label>Débito $</label>
           <input type="number" id="cobro-debito" step="0.01" value="0" oninput="onCobroMontoChange(${totalFact})">
@@ -3720,6 +3724,7 @@ function onCobroTipoDiffChange() {
   const montosPanel = document.getElementById('cobro-montos-panel');
   const debDetalleWrap = document.getElementById('cobro-deb-detalle-wrap');
   if (!tipo) return;
+  const otrasInp = document.getElementById('cobro-otras-ret'); if (otrasInp) otrasInp.value = '0';
   montosPanel.style.display = 'grid';
   // La diferencia es totalFact - importe recibido (guardado en data-totalfact del panel)
   const diffPanel = document.getElementById('cobro-diff-panel');
@@ -3745,6 +3750,7 @@ function onCobroTipoDiffChange() {
   } else if (tipo === 'parcial') {
     montosPanel.style.display = 'none';
     retGroup.style.display = 'none'; debGroup.style.display = 'none';
+    const ogP = document.getElementById('cobro-otras-group'); if (ogP) ogP.style.display = 'none';
     document.getElementById('cobro-retencion').value = '0';
     document.getElementById('cobro-debito').value = '0';
     debDetalleWrap.style.display = 'none';
@@ -3756,11 +3762,24 @@ function onCobroTipoDiffChange() {
     document.getElementById('cobro-retencion').value = '0';
     debDetalleWrap.style.display = 'none';
   }
+  const ogF = document.getElementById('cobro-otras-group'); if (ogF) ogF.style.display = retGroup.style.display === 'block' ? 'block' : 'none';
+  onCobroMontoChange(totalFact);
+}
+
+// Conciliaciones: al cargar "otras retenciones" en una diferencia de solo retención, las impositivas se ajustan solas
+function onCobroOtrasChange(totalFact) {
+  const tipo = document.querySelector('input[name="cobro-tipo-diff"]:checked')?.value;
+  if (tipo === 'retencion') {
+    const imp = parseFloat(document.getElementById('cobro-importe')?.value) || 0;
+    const diff = Math.round((totalFact - cobroPrevio() - imp) * 100) / 100;
+    const otras = parseFloat(document.getElementById('cobro-otras-ret')?.value) || 0;
+    document.getElementById('cobro-retencion').value = Math.max(0, Math.round((diff - otras) * 100) / 100).toFixed(2);
+  }
   onCobroMontoChange(totalFact);
 }
 
 function onCobroMontoChange(totalFact) {
-  const ret = parseFloat(document.getElementById('cobro-retencion')?.value) || 0;
+  const ret = (parseFloat(document.getElementById('cobro-retencion')?.value) || 0) + (parseFloat(document.getElementById('cobro-otras-ret')?.value) || 0); // total = impositivas + otras
   const deb = parseFloat(document.getElementById('cobro-debito')?.value) || 0;
   const previo = cobroPrevio();
   const neto = (Math.round((totalFact - previo - ret - deb) * 100) / 100) || 0;
@@ -3789,7 +3808,8 @@ async function confirmarCobro(compId) {
   if (isNaN(importe) || importe < 0 || (importe === 0 && !(previo > 0))) { toast('El importe recibido debe ser mayor a cero', false); return; }
 
   const totalFact = parseFloat(comp.total || 0);
-  const ret = parseFloat(document.getElementById('cobro-retencion')?.value) || 0;
+  const otrasRet = parseFloat(document.getElementById('cobro-otras-ret')?.value) || 0;
+  const ret = (parseFloat(document.getElementById('cobro-retencion')?.value) || 0) + otrasRet; // total = impositivas + otras
   const deb = parseFloat(document.getElementById('cobro-debito')?.value) || 0;
   const neto = (Math.round((totalFact - previo - ret - deb) * 100) / 100) || 0;
 
@@ -3834,6 +3854,7 @@ async function confirmarCobro(compId) {
       fecha,
       importe_transferido: netoReal,
       retenciones: retGuardar,
+      otras_retenciones: esPagoParcial ? 0 : otrasRet,
       debito: debGuardar,
       detalle_debito: (detalleDeb && !esPagoParcial) ? { texto: detalleDeb } : null,
       comprobante_id: compId
@@ -3889,6 +3910,7 @@ async function confirmarCobro(compId) {
       importe: netoReal,
       debito: debGuardar,
       retenciones: retGuardar,
+      otras_retenciones: esPagoParcial ? 0 : otrasRet,
       transferencia: netoReal,
       observaciones: obsBase || null
     };
@@ -3958,13 +3980,17 @@ async function abrirModalCobrosMultiples(prefill = {}) {
         </div>
       </div>
 
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+      <div style="display:grid;grid-template-columns:${prefill.importe != null ? '1fr 1fr 1fr' : '1fr 1fr'};gap:10px">
         <div class="form-group">
-          <label>Retenciones $${prefill.importe != null && totalSum - parseFloat(prefill.importe) > 0.01 ? ' <span style="font-size:10px;color:#d97706;font-weight:600">⚠ diferencia con extracto</span>' : ''}</label>
+          <label>${prefill.importe != null ? 'Retenciones impositivas' : 'Retenciones'} $${prefill.importe != null && totalSum - parseFloat(prefill.importe) > 0.01 ? ' <span style="font-size:10px;color:#d97706;font-weight:600">⚠ diferencia con extracto</span>' : ''}</label>
           <input type="number" id="mcobrof-ret" step="0.01"
             value="${prefill.importe != null ? Math.max(0, Math.round((totalSum - parseFloat(prefill.importe)) * 100) / 100).toFixed(2) : '0'}"
             oninput="onMCobroMontoChange(${totalSum});validarCierreModal(${totalSum})">
         </div>
+        ${prefill.importe != null ? `<div class="form-group">
+          <label>Otras retenciones $</label>
+          <input type="number" id="mcobrof-otras" step="0.01" value="0" oninput="onMCobroOtrasChange(${totalSum})">
+        </div>` : ''}
         <div class="form-group">
           <label>Débito $</label>
           <input type="number" id="mcobrof-deb" step="0.01" value="0" oninput="onMCobroMontoChange(${totalSum});validarCierreModal(${totalSum})">
@@ -4001,8 +4027,19 @@ async function abrirModalCobrosMultiples(prefill = {}) {
   document.getElementById('modal').classList.add('open');
 }
 
+// Conciliaciones: al cargar "otras retenciones", las impositivas se ajustan para que los montos cierren
+function onMCobroOtrasChange(totalSum) {
+  const importe = parseFloat(document.getElementById('mcobrof-importe')?.value) || 0;
+  const deb = parseFloat(document.getElementById('mcobrof-deb')?.value) || 0;
+  const otras = parseFloat(document.getElementById('mcobrof-otras')?.value) || 0;
+  const diffRet = Math.round((totalSum - importe - deb) * 100) / 100;
+  const el = document.getElementById('mcobrof-ret');
+  if (el) el.value = Math.max(0, Math.round((diffRet - otras) * 100) / 100).toFixed(2);
+  onMCobroMontoChange(totalSum); validarCierreModal(totalSum);
+}
+
 function onMCobroMontoChange(totalFact) {
-  const ret = parseFloat(document.getElementById('mcobrof-ret')?.value) || 0;
+  const ret = (parseFloat(document.getElementById('mcobrof-ret')?.value) || 0) + (parseFloat(document.getElementById('mcobrof-otras')?.value) || 0);
   const deb = parseFloat(document.getElementById('mcobrof-deb')?.value) || 0;
   const neto = Math.round((totalFact - ret - deb) * 100) / 100;
   const fmt = v => v.toLocaleString('es-AR',{minimumFractionDigits:2});
@@ -4023,7 +4060,8 @@ async function confirmarCobrosMultiples() {
   const entries = [...sel.entries()];
   const totalFact = entries.reduce((s, [, v]) => s + v.total, 0);
   const importe = parseFloat(document.getElementById('mcobrof-importe')?.value) || 0;
-  const ret = parseFloat(document.getElementById('mcobrof-ret')?.value) || 0;
+  const otrasRet = parseFloat(document.getElementById('mcobrof-otras')?.value) || 0;
+  const ret = (parseFloat(document.getElementById('mcobrof-ret')?.value) || 0) + otrasRet; // total = impositivas + otras
   const deb = parseFloat(document.getElementById('mcobrof-deb')?.value) || 0;
   const suma = Math.round((importe + ret + deb) * 100) / 100;
   const neto = Math.round((totalFact - ret - deb) * 100) / 100;
@@ -4055,6 +4093,7 @@ async function confirmarCobrosMultiples() {
       fecha,
       importe_transferido: neto,
       retenciones: ret,
+      otras_retenciones: otrasRet,
       debito: deb,
       detalle_debito: detalleDeb ? { texto: detalleDeb } : null
     };
@@ -4096,6 +4135,7 @@ async function confirmarCobrosMultiples() {
       importe: totalFact,
       debito: deb,
       retenciones: ret,
+      otras_retenciones: otrasRet,
       transferencia: neto,
       observaciones: document.getElementById('mcobrof-observaciones')?.value?.trim() || null
     };
@@ -7174,7 +7214,7 @@ async function _registrarMovimientoConciliado(cobroId, compIds) {
 
 function validarCierreModal(totalFact) {
   const importe = parseFloat(document.getElementById('mcobrof-importe')?.value) || 0;
-  const ret     = parseFloat(document.getElementById('mcobrof-ret')?.value)     || 0;
+  const ret     = (parseFloat(document.getElementById('mcobrof-ret')?.value) || 0) + (parseFloat(document.getElementById('mcobrof-otras')?.value) || 0);
   const deb     = parseFloat(document.getElementById('mcobrof-deb')?.value)     || 0;
   const suma    = Math.round((importe + ret + deb) * 100) / 100;
   const errDiv  = document.getElementById('mcobrof-balance-error');
@@ -10690,6 +10730,7 @@ function generarReciboPDF(recibo, empresa, conFirma) {
   const total = parseFloat(recibo.importe || 0);
   const debito = parseFloat(recibo.debito || 0);
   const retenciones = parseFloat(recibo.retenciones || 0);
+  const otrasRetenciones = parseFloat(recibo.otras_retenciones || 0);
   const transferencia = parseFloat(recibo.transferencia || 0);
   const importeLetras = numeroALetras(total);
   const inicioAct = empresa.inicio_actividades ? formatDate(empresa.inicio_actividades) : '(completar)';
@@ -10770,7 +10811,10 @@ function generarReciboPDF(recibo, empresa, conFirma) {
         <td class="td-montos">
           <table class="montos-tbl">
             <tr><td>Débito $</td><td>${debito.toLocaleString('es-AR',{minimumFractionDigits:2})}</td></tr>
-            <tr><td>Retenciones $</td><td>${retenciones.toLocaleString('es-AR',{minimumFractionDigits:2})}</td></tr>
+            ${otrasRetenciones > 0.004
+              ? `<tr><td>Retenciones impositivas $</td><td>${Math.max(0, retenciones - otrasRetenciones).toLocaleString('es-AR',{minimumFractionDigits:2})}</td></tr>
+            <tr><td>Otras retenciones $</td><td>${otrasRetenciones.toLocaleString('es-AR',{minimumFractionDigits:2})}</td></tr>`
+              : `<tr><td>Retenciones $</td><td>${retenciones.toLocaleString('es-AR',{minimumFractionDigits:2})}</td></tr>`}
             <tr><td>Transferencia $</td><td>${transferencia.toLocaleString('es-AR',{minimumFractionDigits:2})}</td></tr>
             <tr class="total-final"><td>TOTAL $</td><td>${total.toLocaleString('es-AR',{minimumFractionDigits:2})}</td></tr>
           </table>
