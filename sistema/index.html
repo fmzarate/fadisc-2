@@ -3630,11 +3630,11 @@ async function abrirModalCobro(compId, prefill = {}) {
         </div>
         ${prefill.importe != null ? `<div class="form-group" id="cobro-otras-group" style="display:none">
           <label>Otras retenciones $</label>
-          <input type="number" id="cobro-otras-ret" step="0.01" value="0" oninput="onCobroOtrasChange(${totalFact})">
+          <input type="number" id="cobro-otras-ret" step="0.01" value="0" oninput="onCobroRepartoChange(${totalFact})">
         </div>` : ''}
         <div class="form-group" id="cobro-deb-group" style="display:none">
           <label>Débito $</label>
-          <input type="number" id="cobro-debito" step="0.01" value="0" oninput="onCobroMontoChange(${totalFact})">
+          <input type="number" id="cobro-debito" step="0.01" value="0" oninput="onCobroRepartoChange(${totalFact})">
         </div>
       </div>
 
@@ -3766,14 +3766,15 @@ function onCobroTipoDiffChange() {
   onCobroMontoChange(totalFact);
 }
 
-// Conciliaciones: al cargar "otras retenciones" en una diferencia de solo retención, las impositivas se ajustan solas
-function onCobroOtrasChange(totalFact) {
+// Reparto de la diferencia: retenciones impositivas es el "resto"; al cargar débito u otras retenciones se ajusta sola
+function onCobroRepartoChange(totalFact) {
   const tipo = document.querySelector('input[name="cobro-tipo-diff"]:checked')?.value;
-  if (tipo === 'retencion') {
+  if (tipo === 'retencion' || tipo === 'ambos') {
     const imp = parseFloat(document.getElementById('cobro-importe')?.value) || 0;
     const diff = Math.round((totalFact - cobroPrevio() - imp) * 100) / 100;
     const otras = parseFloat(document.getElementById('cobro-otras-ret')?.value) || 0;
-    document.getElementById('cobro-retencion').value = Math.max(0, Math.round((diff - otras) * 100) / 100).toFixed(2);
+    const deb = parseFloat(document.getElementById('cobro-debito')?.value) || 0;
+    document.getElementById('cobro-retencion').value = Math.max(0, Math.round((diff - otras - deb) * 100) / 100).toFixed(2);
   }
   onCobroMontoChange(totalFact);
 }
@@ -3989,11 +3990,11 @@ async function abrirModalCobrosMultiples(prefill = {}) {
         </div>
         ${prefill.importe != null ? `<div class="form-group">
           <label>Otras retenciones $</label>
-          <input type="number" id="mcobrof-otras" step="0.01" value="0" oninput="onMCobroOtrasChange(${totalSum})">
+          <input type="number" id="mcobrof-otras" step="0.01" value="0" oninput="onMCobroRepartoChange(${totalSum})">
         </div>` : ''}
         <div class="form-group">
           <label>Débito $</label>
-          <input type="number" id="mcobrof-deb" step="0.01" value="0" oninput="onMCobroMontoChange(${totalSum});validarCierreModal(${totalSum})">
+          <input type="number" id="mcobrof-deb" step="0.01" value="0" oninput="onMCobroRepartoChange(${totalSum})">
         </div>
       </div>
 
@@ -4027,8 +4028,8 @@ async function abrirModalCobrosMultiples(prefill = {}) {
   document.getElementById('modal').classList.add('open');
 }
 
-// Conciliaciones: al cargar "otras retenciones", las impositivas se ajustan para que los montos cierren
-function onMCobroOtrasChange(totalSum) {
+// Reparto de la diferencia: retenciones impositivas es el "resto"; al cargar débito u otras retenciones se ajusta sola
+function onMCobroRepartoChange(totalSum) {
   const importe = parseFloat(document.getElementById('mcobrof-importe')?.value) || 0;
   const deb = parseFloat(document.getElementById('mcobrof-deb')?.value) || 0;
   const otras = parseFloat(document.getElementById('mcobrof-otras')?.value) || 0;
