@@ -8619,7 +8619,7 @@ async function verificarCorrelativaFecha(fechaHoy) {
     if (input) {
       input.min = ultimaFecha;
       // Si la fecha actual del campo es menor a la mínima, corregirla
-      if (input.value < ultimaFecha) input.value = ultimaFecha;
+      if (input.value < ultimaFecha) { input.value = ultimaFecha; initCompFechaRango(); }
     }
   } catch(e) { /* no crítico */ }
 }
