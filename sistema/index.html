@@ -4313,18 +4313,22 @@ async function renderLotes(c) {
     `}`;
 }
 
+// Fecha de la última Factura C emitida (con CAE) de esta empresa y punto de venta. ARCA no acepta fechas anteriores.
+async function loteUltimaFechaEmitida() {
+  const r = await sbFetch('comprobantes', {
+    filter: { empresa_id: `eq.${empresaActual.id}`, estado: 'eq.Emitido', punto_venta: `eq.${empresaActual?.punto_venta || 1}`, tipo_comprobante: 'eq.Factura C', cae: 'not.is.null' },
+    select: 'fecha', order: 'fecha.desc', limit: 1
+  });
+  return (r && r[0] && r[0].fecha) ? String(r[0].fecha).slice(0, 10) : null;
+}
+
 async function abrirCrearLote() {
   window._loteModoActual = 'vencido';
   window._loteFechaWizard = fechaLocalISO();
   window._loteUltimaFechaEmitida = null;
   // Pre-fetch última fecha de comprobante emitido para detectar regresión
   try {
-    const { data } = await sb.from('comprobantes')
-      .select('fecha')
-      .not('cae', 'is', null)
-      .order('fecha', { ascending: false })
-      .limit(1);
-    if (data && data.length > 0) window._loteUltimaFechaEmitida = data[0].fecha;
+    window._loteUltimaFechaEmitida = await loteUltimaFechaEmitida();
   } catch(e) { /* no bloqueante */ }
   document.getElementById('modal-title').textContent = '📋 Nuevo Lote de Facturación';
   loteWizardPaso1();
@@ -4396,8 +4400,11 @@ function loteValidarFechaARCA() {
     // Verificar si hay facturas emitidas con fecha posterior a la elegida
     if (window._loteUltimaFechaEmitida && val < window._loteUltimaFechaEmitida) {
       const ultFmt = window._loteUltimaFechaEmitida.split('-').reverse().join('/');
-      statusEl.style.background = '#fffbeb'; statusEl.style.borderColor = '#fde68a'; statusEl.style.color = '#92400e';
-      statusEl.innerHTML = `⚠️ <strong>Atención: fecha anterior a facturas ya emitidas.</strong> Ya tenés comprobantes con fecha ${ultFmt}. Usar ${val.split('-').reverse().join('/')} puede generar inconsistencias en la numeración de ARCA. Podés continuar igual si es lo que necesitás.`;
+      statusEl.style.background = '#fef2f2'; statusEl.style.borderColor = '#fecaca'; statusEl.style.color = '#dc2626';
+      statusEl.innerHTML = `🔴 <strong>Fecha anterior a la última factura emitida (${ultFmt}).</strong> ARCA la va a rechazar. Elegí el ${ultFmt} o una fecha posterior. <button type="button" class="btn btn-ghost" style="margin-left:6px;padding:2px 10px;font-size:12px" onclick="document.getElementById('lote-fecha-w1').value='${window._loteUltimaFechaEmitida}';loteValidarFechaARCA()">Usar ${ultFmt}</button>`;
+      if (btnNext) { btnNext.disabled = true; btnNext.style.opacity = '.5'; btnNext.style.cursor = 'not-allowed'; }
+      window._loteFechaWizard = val;
+      return;
     } else {
       statusEl.style.background = '#f0fdf4'; statusEl.style.borderColor = '#bbf7d0'; statusEl.style.color = '#15803d';
       statusEl.innerHTML = `✅ <strong>Fecha válida para ARCA.</strong> ${val.split('-').reverse().join('/')} (${label}).`;
@@ -5038,6 +5045,13 @@ async function confirmarEmisionLote(loteId) {
   const rl = rlCheck(rlKey);
   if (rl.blocked) { toast(rl.msg, false); return; }
   const fechaEmision = document.getElementById('lote-fecha')?.value || fechaLocalISO();
+  try {
+    const ult = await loteUltimaFechaEmitida();
+    if (ult && fechaEmision < ult) {
+      toast(`La fecha ${fechaEmision.split('-').reverse().join('/')} es anterior a la última factura emitida (${ult.split('-').reverse().join('/')}). ARCA la rechazaría. Elegí esa fecha o una posterior.`, false);
+      return;
+    }
+  } catch(e) { /* no bloqueante */ }
   const config = await sbFetch('configuracion', { select: 'clave_operador' });
   const claveGuardada = config[0]?.clave_operador || '0000';
   if (clave !== claveGuardada) { rlFail(rlKey); toast('Clave incorrecta', false); return; }
