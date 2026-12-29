@@ -9820,7 +9820,7 @@ async function generarFacturaPDF(comp, items, cli, winPrevio, emisor) {
   win.document.close();
 
   // Guardar PDF en Storage (solo comprobantes reales, no vistas previas)
-  if (!comp.es_vistaPrevia && comp.id) {
+  if (!comp.es_vistaPrevia && !comp._sinGuardarPDF && comp.id) {
     subirPDFComprobante(comp, facturaHtml).catch(e => console.warn('[FADISC] No se pudo guardar PDF en Storage:', e));
   }
 }
@@ -9832,10 +9832,15 @@ async function subirPDFComprobante(comp, facturaHtml) {
   const styleMatches = facturaHtml.match(/<style[^>]*>[\s\S]*?<\/style>/gi) || [];
   const bodyMatch = facturaHtml.match(/<body[^>]*>([\s\S]*?)<\/body>/i);
   if (!bodyMatch) return;
+  // El contenedor que se convierte NO puede llevar estilos de ocultamiento (html2pdf los copia y el PDF sale en blanco):
+  // se esconde un contenedor externo y a html2pdf se le pasa solo el interno.
+  const holder = document.createElement('div');
+  holder.style.cssText = 'position:fixed;left:-9999px;top:-9999px;z-index:-9999';
   const container = document.createElement('div');
-  container.style.cssText = 'position:fixed;left:-9999px;top:-9999px;width:210mm;background:#fff;z-index:-9999';
+  container.style.cssText = 'width:210mm;background:#fff';
   container.innerHTML = styleMatches.join('') + bodyMatch[1];
-  document.body.appendChild(container);
+  holder.appendChild(container);
+  document.body.appendChild(holder);
   container.querySelectorAll('.no-print').forEach(el => el.remove());
   try {
     const tipoSafe = (comp.tipo_comprobante || '').replace(/\s+/g, '_').replace(/[^a-zA-Z0-9_]/g, '');
@@ -9866,7 +9871,7 @@ async function subirPDFComprobante(comp, facturaHtml) {
       console.warn('[FADISC] Error al subir PDF:', await uploadRes.text());
     }
   } finally {
-    if (document.body.contains(container)) document.body.removeChild(container);
+    if (document.body.contains(holder)) document.body.removeChild(holder);
   }
 }
 
@@ -9956,17 +9961,21 @@ async function ejecutarDescargaZIP() {
         // Mock window: captura el HTML sin abrir ventana real
         let capturedHtml = null;
         const mockWin = { document: { open: ()=>{}, write: (h)=>{ capturedHtml = h; }, close: ()=>{} } };
+        comp._sinGuardarPDF = true; // la descarga del ZIP es de solo lectura: no vuelve a guardar en Storage
         await generarFacturaPDF(comp, items, cli, mockWin, emisorSnap);
         // Convertir HTML capturado a PDF blob con estilos
         if (capturedHtml) {
           const styleMatches = capturedHtml.match(/<style[^>]*>[\s\S]*?<\/style>/gi) || [];
           const bodyMatch = capturedHtml.match(/<body[^>]*>([\s\S]*?)<\/body>/i);
           if (bodyMatch) {
+            const holder = document.createElement('div');
+            holder.style.cssText = 'position:fixed;left:-9999px;top:-9999px;z-index:-9999';
             const container = document.createElement('div');
-            container.style.cssText = 'position:fixed;left:-9999px;top:-9999px;width:210mm;background:#fff;z-index:-9999';
+            container.style.cssText = 'width:210mm;background:#fff';
             container.innerHTML = styleMatches.join('') + bodyMatch[1];
             container.querySelectorAll('.no-print').forEach(el => el.remove());
-            document.body.appendChild(container);
+            holder.appendChild(container);
+            document.body.appendChild(holder);
             try {
               const pdfBlob = await html2pdf().set({
                 margin: 0,
@@ -9980,7 +9989,7 @@ async function ejecutarDescargaZIP() {
               zip.file(`${comp.id}_${tipoSafe}_${ptoVta}-${nro}.pdf`, pdfBlob);
               incluidos++;
             } finally {
-              if (document.body.contains(container)) document.body.removeChild(container);
+              if (document.body.contains(holder)) document.body.removeChild(holder);
             }
           }
         }
@@ -10319,7 +10328,7 @@ async function generarFacturaPAMI(comp, items, cli, winPrevio, emisor) {
   win.document.close();
 
   // Guardar PDF en Storage (solo comprobantes reales, no vistas previas)
-  if (!comp.es_vistaPrevia && comp.id) {
+  if (!comp.es_vistaPrevia && !comp._sinGuardarPDF && comp.id) {
     subirPDFComprobante(comp, facturaHtml).catch(e => console.warn('[FADISC] No se pudo guardar PDF PAMI en Storage:', e));
   }
 }
