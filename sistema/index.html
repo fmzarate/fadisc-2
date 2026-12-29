@@ -4411,7 +4411,7 @@ function loteWizardPaso2() {
   const fechaEl = document.getElementById('lote-fecha-w1');
   if (fechaEl) window._loteFechaWizard = fechaEl.value;
   const meses = ['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
-  const hoy = new Date();
+  const hoy = window._loteFechaWizard ? new Date(window._loteFechaWizard + 'T12:00:00') : new Date();
   const prevIdx = hoy.getMonth() === 0 ? 11 : hoy.getMonth() - 1;
   const prevMes = meses[prevIdx];
   const prevAnio = hoy.getMonth() === 0 ? hoy.getFullYear() - 1 : hoy.getFullYear();
@@ -4468,7 +4468,7 @@ function loteWizardPaso2() {
 function loteCambiarModo(modo) {
   window._loteModoActual = modo;
   const meses = ['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
-  const hoy = new Date();
+  const hoy = window._loteFechaWizard ? new Date(window._loteFechaWizard + 'T12:00:00') : new Date();
   const btnV = document.getElementById('lote-modo-vencido');
   const btnA = document.getElementById('lote-modo-anticipo');
   const descEl = document.getElementById('lote-modo-desc');
